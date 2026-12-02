@@ -185,4 +185,16 @@ class ConduceLegalidadVehiculosReporteServiceTest extends TestCase
         $this->assertSame(2, $resumen['operativos']);
         $this->assertSame(2, $resumen['municipios']);
     }
+
+    public function test_la_vista_conserva_filtros_sin_importar_mayusculas_o_espacios(): void
+    {
+        $view = file_get_contents(resource_path(
+            'views/admin/settings/estadisticas/conduce_legalidad_vehiculos.blade.php'
+        ));
+
+        $this->assertStringContainsString('$filtroNormalizado', $view);
+        $this->assertStringContainsString("request()->query('municipio')", $view);
+        $this->assertStringContainsString('$fundamentosSeleccionados', $view);
+        $this->assertStringNotContainsString("request('municipio') === \$opcion", $view);
+    }
 }

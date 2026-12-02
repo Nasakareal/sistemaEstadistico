@@ -73,6 +73,13 @@
         </div>
         <div id="clFilters" class="collapse d-lg-block">
             <div class="card-body">
+                @php
+                    $filtroNormalizado = static fn ($valor) => mb_strtoupper(trim((string) $valor), 'UTF-8');
+                    $fundamentosSeleccionados = collect(request()->query('fundamentos', []))
+                        ->map($filtroNormalizado)
+                        ->filter()
+                        ->all();
+                @endphp
                 <form method="GET" action="{{ route('reportes.conduce_legalidad.vehiculos') }}">
                     <div class="row">
                         <div class="col-lg-4 col-md-6 mb-3">
@@ -95,7 +102,7 @@
                             <select id="municipio" name="municipio" class="form-control">
                                 <option value="">Todos</option>
                                 @foreach($opciones['municipios'] ?? [] as $opcion)
-                                    <option value="{{ $opcion }}" @selected(request('municipio') === $opcion)>{{ $opcion }}</option>
+                                    <option value="{{ $opcion }}" @selected($filtroNormalizado(request()->query('municipio')) === $filtroNormalizado($opcion))>{{ $opcion }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -113,7 +120,7 @@
                             <select id="marca" name="marca" class="form-control">
                                 <option value="">Todas</option>
                                 @foreach($opciones['marcas'] ?? [] as $opcion)
-                                    <option value="{{ $opcion }}" @selected(request('marca') === $opcion)>{{ $opcion }}</option>
+                                    <option value="{{ $opcion }}" @selected($filtroNormalizado(request()->query('marca')) === $filtroNormalizado($opcion))>{{ $opcion }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -122,7 +129,7 @@
                             <select id="tipo" name="tipo" class="form-control">
                                 <option value="">Todos</option>
                                 @foreach($opciones['tipos'] ?? [] as $opcion)
-                                    <option value="{{ $opcion }}" @selected(request('tipo') === $opcion)>{{ $opcion }}</option>
+                                    <option value="{{ $opcion }}" @selected($filtroNormalizado(request()->query('tipo')) === $filtroNormalizado($opcion))>{{ $opcion }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -131,7 +138,7 @@
                             <select id="color" name="color" class="form-control">
                                 <option value="">Todos</option>
                                 @foreach($opciones['colores'] ?? [] as $opcion)
-                                    <option value="{{ $opcion }}" @selected(request('color') === $opcion)>{{ $opcion }}</option>
+                                    <option value="{{ $opcion }}" @selected($filtroNormalizado(request()->query('color')) === $filtroNormalizado($opcion))>{{ $opcion }}</option>
                                 @endforeach
                             </select>
                         </div>
@@ -169,7 +176,7 @@
                                             type="checkbox"
                                             name="fundamentos[]"
                                             value="{{ $fundamento['codigo'] }}"
-                                            @checked(in_array($fundamento['codigo'], (array) request('fundamentos', []), true))
+                                            @checked(in_array($filtroNormalizado($fundamento['codigo']), $fundamentosSeleccionados, true))
                                         >
                                         <span>{{ $fundamento['etiqueta'] }}</span>
                                     </label>

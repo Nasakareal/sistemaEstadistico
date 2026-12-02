@@ -25,6 +25,7 @@ class Vehiculo extends Model
         'linea',
         'color',
         'placas',
+        'numero_economico',
         'estado_placas',
         'permiso_circular',
         'serie',

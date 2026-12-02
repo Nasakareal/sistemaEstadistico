@@ -641,6 +641,7 @@ class VehiculoController extends Controller
             'color' => 'required|string|max:30',
 
             'placas' => ['nullable','string','max:15','regex:/^[A-Z0-9]{5,15}$/'],
+            'numero_economico' => 'nullable|string|max:50',
 
             'estado_placas' => [
                 'nullable',
@@ -704,7 +705,7 @@ class VehiculoController extends Controller
     private function normalize(Request $request, array $data): array
     {
         $upper = [
-            'marca','modelo','tipo','linea','color','estado_placas','permiso_circular','tipo_servicio',
+            'marca','modelo','tipo','linea','color','numero_economico','estado_placas','permiso_circular','tipo_servicio',
             'tarjeta_circulacion_nombre','corralon','aseguradora','partes_danadas',
             'conductor_nombre','domicilio','sexo','ocupacion','tipo_licencia',
             'estado_licencia','numero_licencia'
@@ -714,6 +715,11 @@ class VehiculoController extends Controller
             if (array_key_exists($k, $data) && is_string($data[$k])) {
                 $data[$k] = strtoupper($this->removeAccents($data[$k]));
             }
+        }
+
+        if (array_key_exists('numero_economico', $data)) {
+            $numeroEconomico = preg_replace('/\s+/', ' ', trim((string) ($data['numero_economico'] ?? '')));
+            $data['numero_economico'] = $numeroEconomico !== '' ? $numeroEconomico : null;
         }
 
         if (isset($data['placas'])) {
@@ -829,6 +835,7 @@ class VehiculoController extends Controller
             'linea'                      => $v['linea'] ?? null,
             'color'                      => $v['color'] ?? null,
             'placas'                     => $v['placas'] ?? null,
+            'numero_economico'           => $v['numero_economico'] ?? null,
             'estado_placas'              => $v['estado_placas'] ?? null,
             'permiso_circular'           => $v['permiso_circular'] ?? null,
             'serie'                      => $v['serie'] ?? null,
@@ -857,6 +864,7 @@ class VehiculoController extends Controller
             'linea'                      => $v['linea'] ?? null,
             'color'                      => $v['color'] ?? null,
             'placas'                     => $v['placas'] ?? null,
+            'numero_economico'           => $v['numero_economico'] ?? null,
             'estado_placas'              => $v['estado_placas'] ?? null,
             'permiso_circular'           => $v['permiso_circular'] ?? null,
             'serie'                      => $v['serie'] ?? null,
@@ -1006,6 +1014,7 @@ class VehiculoController extends Controller
             'linea' => 'línea',
             'color' => 'color',
             'placas' => 'placas',
+            'numero_economico' => 'número económico',
             'estado_placas' => 'estado de placas',
             'permiso_circular' => 'permiso para circular',
             'serie' => 'NIV/serie',

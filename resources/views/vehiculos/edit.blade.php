@@ -174,6 +174,21 @@
                             </div>
                         </div>
 
+                        <div class="row">
+                            <div class="col-md-6">
+                                <div class="form-group">
+                                    <label for="numero_economico">Número económico (opcional)</label>
+                                    <input type="text" name="numero_economico" id="numero_economico"
+                                           class="form-control @error('numero_economico') is-invalid @enderror"
+                                           value="{{ old('numero_economico', $vehiculo->numero_economico) }}" maxlength="50"
+                                           placeholder="Ej. 04-151">
+                                    @error('numero_economico')
+                                        <span class="invalid-feedback" role="alert"><strong>{{ $message }}</strong></span>
+                                    @enderror
+                                </div>
+                            </div>
+                        </div>
+
                         <!-- Serie, Capacidad -->
                         <div class="row">
                             <!-- Serie -->

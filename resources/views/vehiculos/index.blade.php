@@ -29,6 +29,7 @@
                                     <th><center>Marca</center></th>
                                     <th><center>Modelo</center></th>
                                     <th><center>Placas</center></th>
+                                    <th><center>Número económico</center></th>
                                     <th><center>Conductor</center></th>
                                     <th><center>Acciones</center></th>
                                 </tr>
@@ -43,6 +44,7 @@
                                         <td>{{ $vehiculo->marca }}</td>
                                         <td>{{ $vehiculo->modelo }}</td>
                                         <td>{{ $vehiculo->placas }}</td>
+                                        <td>{{ $vehiculo->numero_economico ?: '—' }}</td>
                                         <td>
                                             @foreach($vehiculo->conductores as $conductor)
                                                 {{ $conductor->nombre }}@if(!$loop->last), @endif

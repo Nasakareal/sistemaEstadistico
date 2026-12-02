@@ -86,6 +86,7 @@ class VehiculosController extends Controller
             'linea'                      => 'required|string|max:50',
             'color'                      => ['required', 'string', 'max:30', Rule::in(array_keys(config('vehiculos.catalogos.colores', [])))],
             'placas'                     => ['nullable', 'string', 'max:15', 'regex:/^[A-Za-z0-9\s\-\._,]{5,20}$/'],
+            'numero_economico'           => 'nullable|string|max:50',
             'estado_placas'              => ['nullable', 'string', 'max:30', Rule::in(array_merge(array_keys(config('vehiculos.catalogos.estados_placas', [])), ['FEDERAL']))],
             'permiso_circular'           => 'nullable|string|max:60',
             'serie'                      => ['nullable', 'string', 'max:17', 'regex:/^[A-Za-z0-9\s\-\._,]{6,22}$/'],
@@ -121,6 +122,11 @@ class VehiculosController extends Controller
         ]);
 
         $validated['placas'] = strtoupper(str_replace(['-', ' ', '.', ',', '_'], '', (string) ($validated['placas'] ?? '')));
+        $validated['numero_economico'] = preg_replace(
+            '/\s+/',
+            ' ',
+            strtoupper(trim((string) ($validated['numero_economico'] ?? '')))
+        );
         $validated['serie'] = strtoupper(str_replace(['-', ' ', '.', ',', '_'], '', (string) ($validated['serie'] ?? '')));
         $validated['conductor_nombre'] = strtoupper((string) ($validated['conductor_nombre'] ?? ''));
         $validated['tarjeta_circulacion_nombre'] = (string) ($validated['tarjeta_circulacion_nombre'] ?? '');
@@ -197,6 +203,7 @@ class VehiculosController extends Controller
                 'linea'                      => $validated['linea'],
                 'color'                      => $validated['color'],
                 'placas'                     => $validated['placas'],
+                'numero_economico'           => $validated['numero_economico'] !== '' ? $validated['numero_economico'] : null,
                 'estado_placas'              => $validated['estado_placas'],
                 'permiso_circular'           => $validated['permiso_circular'] !== '' ? $validated['permiso_circular'] : null,
                 'serie'                      => $validated['serie'],
@@ -395,6 +402,7 @@ class VehiculosController extends Controller
             'linea'                      => 'required|string|max:50',
             'color'                      => ['required', 'string', 'max:30', Rule::in(array_keys(config('vehiculos.catalogos.colores', [])))],
             'placas'                     => ['nullable', 'string', 'max:15', 'regex:/^[A-Za-z0-9\s\-\._,]{5,20}$/'],
+            'numero_economico'           => 'nullable|string|max:50',
             'estado_placas'              => ['nullable', 'string', 'max:30', Rule::in(array_merge(array_keys(config('vehiculos.catalogos.estados_placas', [])), ['FEDERAL']))],
             'permiso_circular'           => 'nullable|string|max:60',
             'serie'                      => ['nullable', 'string', 'max:17', 'regex:/^[A-Za-z0-9\s\-\._,]{6,22}$/'],
@@ -430,6 +438,11 @@ class VehiculosController extends Controller
         ]);
 
         $validated['placas'] = strtoupper(str_replace(['-', ' ', '.', ',', '_'], '', (string) ($validated['placas'] ?? '')));
+        $validated['numero_economico'] = preg_replace(
+            '/\s+/',
+            ' ',
+            strtoupper(trim((string) ($validated['numero_economico'] ?? '')))
+        );
         $validated['serie'] = strtoupper(str_replace(['-', ' ', '.', ',', '_'], '', (string) ($validated['serie'] ?? '')));
         $validated['conductor_nombre'] = strtoupper((string)($validated['conductor_nombre'] ?? ''));
         $validated['antecedente_vehiculo'] = $request->has('antecedente_vehiculo');
@@ -541,6 +554,7 @@ class VehiculosController extends Controller
                 'linea'                      => $validated['linea'],
                 'color'                      => $validated['color'],
                 'placas'                     => $validated['placas'],
+                'numero_economico'           => $validated['numero_economico'] !== '' ? $validated['numero_economico'] : null,
                 'estado_placas'              => $validated['estado_placas'],
                 'permiso_circular'           => $validated['permiso_circular'] !== '' ? $validated['permiso_circular'] : null,
                 'serie'                      => $validated['serie'] !== '' ? $validated['serie'] : null,

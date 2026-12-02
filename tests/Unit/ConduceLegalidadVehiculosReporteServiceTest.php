@@ -34,11 +34,28 @@ class ConduceLegalidadVehiculosReporteServiceTest extends TestCase
             $table->unsignedBigInteger('operativo_id');
             $table->date('fecha')->nullable();
             $table->string('municipio')->nullable();
+            $table->string('infraccion_codigo')->nullable();
+            $table->text('fundamento_legal')->nullable();
         });
         Schema::create('conduce_legalidad_vehiculos', function (Blueprint $table): void {
             $table->id();
             $table->unsignedBigInteger('captura_id');
             $table->boolean('retencion_vehiculo')->default(false);
+            $table->string('infraccion_codigo')->nullable();
+            $table->text('fundamento_legal')->nullable();
+            $table->text('motivo_retencion')->nullable();
+        });
+        Schema::create('conduce_legalidad_captura_fundamentos', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('captura_id');
+            $table->string('infraccion_codigo')->nullable();
+            $table->text('fundamento_legal')->nullable();
+        });
+        Schema::create('conduce_legalidad_personas', function (Blueprint $table): void {
+            $table->id();
+            $table->unsignedBigInteger('captura_id');
+            $table->string('infraccion_codigo')->nullable();
+            $table->text('fundamento_legal')->nullable();
         });
     }
 
@@ -124,6 +141,48 @@ class ConduceLegalidadVehiculosReporteServiceTest extends TestCase
 
         $this->assertSame(5, $resumen['vehiculos']);
         $this->assertSame(3, $resumen['operativos']);
+        $this->assertSame(2, $resumen['municipios']);
+    }
+
+    public function test_filtra_por_varios_fundamentos_con_coincidencia_en_cualquier_origen(): void
+    {
+        DB::table('conduce_legalidad_operativos')->insert([
+            ['id' => 1, 'tipo_operativo' => 'conduce_legalidad', 'fecha' => '2026-11-01', 'municipio' => 'Morelia', 'deleted_at' => null],
+            ['id' => 2, 'tipo_operativo' => 'conduce_legalidad', 'fecha' => '2026-11-02', 'municipio' => 'Uruapan', 'deleted_at' => null],
+            ['id' => 3, 'tipo_operativo' => 'conduce_legalidad', 'fecha' => '2026-11-03', 'municipio' => 'Zamora', 'deleted_at' => null],
+        ]);
+
+        foreach (range(1, 3) as $id) {
+            DB::table('conduce_legalidad_capturas')->insert([
+                'id' => $id,
+                'operativo_id' => $id,
+                'fecha' => null,
+                'municipio' => null,
+            ]);
+            DB::table('conduce_legalidad_vehiculos')->insert([
+                'id' => $id,
+                'captura_id' => $id,
+                'retencion_vehiculo' => false,
+                'infraccion_codigo' => $id === 2 ? 'SIN_PLACAS' : null,
+            ]);
+        }
+
+        DB::table('conduce_legalidad_captura_fundamentos')->insert([
+            'captura_id' => 1,
+            'infraccion_codigo' => 'SIN_LICENCIA',
+        ]);
+        DB::table('conduce_legalidad_personas')->insert([
+            'captura_id' => 3,
+            'infraccion_codigo' => 'SIN_CASCO',
+        ]);
+
+        $request = Request::create('/', 'GET', [
+            'fundamentos' => ['sin_licencia', 'SIN_PLACAS'],
+        ]);
+        $resumen = (new ConduceLegalidadVehiculosReporteService())->resumen($request);
+
+        $this->assertSame(2, $resumen['vehiculos']);
+        $this->assertSame(2, $resumen['operativos']);
         $this->assertSame(2, $resumen['municipios']);
     }
 }

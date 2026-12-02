@@ -156,9 +156,28 @@
                             <label for="inventario">No. de inventario</label>
                             <input id="inventario" name="inventario" class="form-control" value="{{ request('inventario') }}" placeholder="Ej. 0863">
                         </div>
-                        <div class="col-lg-4 col-md-4 mb-3">
+                        <div class="col-lg-4 col-md-6 mb-3">
                             <label for="motivo">Motivo o fundamento</label>
                             <input id="motivo" name="motivo" class="form-control" value="{{ request('motivo') }}" placeholder="Artículo, fracción o texto del motivo">
+                        </div>
+                        <div class="col-lg-5 col-md-6 mb-3">
+                            <label>Fundamentos específicos</label>
+                            <div class="cl-foundations" role="group" aria-label="Fundamentos específicos">
+                                @forelse($opciones['fundamentos'] ?? [] as $fundamento)
+                                    <label class="cl-foundation-option">
+                                        <input
+                                            type="checkbox"
+                                            name="fundamentos[]"
+                                            value="{{ $fundamento['codigo'] }}"
+                                            @checked(in_array($fundamento['codigo'], (array) request('fundamentos', []), true))
+                                        >
+                                        <span>{{ $fundamento['etiqueta'] }}</span>
+                                    </label>
+                                @empty
+                                    <span class="cl-foundations__empty">Todavía no hay fundamentos registrados.</span>
+                                @endforelse
+                            </div>
+                            <small class="cl-filter-help">Puedes marcar uno o varios; se mostrarán los vehículos que tengan cualquiera de los seleccionados.</small>
                         </div>
                         <div class="col-lg-3 d-flex align-items-end mb-3 cl-filter-actions">
                             <button class="btn cl-btn cl-btn--primary flex-fill" type="submit"><i class="fa-solid fa-filter"></i> Aplicar</button>
@@ -179,7 +198,11 @@
             <div class="cl-results__tools">
                 <form method="GET" action="{{ route('reportes.conduce_legalidad.vehiculos') }}" class="d-flex align-items-center">
                     @foreach(request()->except(['page', 'per_page']) as $key => $value)
-                        @if(is_scalar($value))<input type="hidden" name="{{ $key }}" value="{{ $value }}">@endif
+                        @if(is_array($value))
+                            @foreach($value as $item)<input type="hidden" name="{{ $key }}[]" value="{{ $item }}">@endforeach
+                        @elseif(is_scalar($value))
+                            <input type="hidden" name="{{ $key }}" value="{{ $value }}">
+                        @endif
                     @endforeach
                     <label for="per_page" class="mb-0 mr-2">Mostrar</label>
                     <select id="per_page" name="per_page" class="form-control form-control-sm" onchange="this.form.submit()">
@@ -289,6 +312,13 @@
     .cl-panel .form-control:focus { border-color:#2dd4bf; box-shadow:0 0 0 .16rem rgba(45,212,191,.13); }
     .cl-panel .input-group-text { color:#5eead4; }
     .cl-panel select option { color:#111827; background:#fff; }
+    .cl-foundations { max-height:156px; overflow-y:auto; padding:8px 10px; border:1px solid rgba(148,163,184,.2); border-radius:.25rem; background:rgba(15,23,42,.78); }
+    .cl-foundation-option { display:flex; align-items:flex-start; gap:8px; margin:0; padding:6px 4px; color:#e2e8f0!important; cursor:pointer; line-height:1.3; }
+    .cl-foundation-option + .cl-foundation-option { border-top:1px solid rgba(148,163,184,.11); }
+    .cl-foundation-option input { margin-top:3px; accent-color:#14b8a6; }
+    .cl-foundation-option span { font-size:.78rem; font-weight:600; }
+    .cl-foundations__empty,.cl-filter-help { color:#94a3b8; font-size:.75rem; }
+    .cl-filter-help { display:block; margin-top:5px; }
     .cl-filter-toggle { color:#cbd5e1; border-color:rgba(148,163,184,.25); background:rgba(148,163,184,.08); }
     .cl-results__tools { display:flex; align-items:center; gap:12px; color:#94a3b8; font-size:.8rem; }
     .cl-results__tools select { width:70px; }

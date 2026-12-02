@@ -198,6 +198,8 @@ class ConduceLegalidadVehiculosReporteController extends Controller
             'serie' => ['nullable', 'string', 'max:30'],
             'inventario' => ['nullable', 'string', 'max:100'],
             'motivo' => ['nullable', 'string', 'max:150'],
+            'fundamentos' => ['nullable', 'array', 'max:50'],
+            'fundamentos.*' => ['string', 'max:80', 'distinct'],
             'retenido' => ['nullable', Rule::in(['0', '1'])],
         ];
 

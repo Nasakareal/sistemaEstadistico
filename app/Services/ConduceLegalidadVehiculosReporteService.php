@@ -117,6 +117,7 @@ class ConduceLegalidadVehiculosReporteService
             'marcas' => $this->distinctValues(clone $query, 'v.marca'),
             'tipos' => $this->distinctValues(clone $query, "COALESCE(NULLIF(TRIM(v.tipo), ''), NULLIF(TRIM(v.tipo_general), ''))"),
             'colores' => $this->distinctValues(clone $query, 'v.color'),
+            'fundamentos' => $this->opcionesFundamentos(),
         ];
     }
 
@@ -242,6 +243,16 @@ class ConduceLegalidadVehiculosReporteService
             $this->applyMotivoFilter($query, trim((string) $request->query('motivo')));
         }
 
+        $fundamentos = collect($request->query('fundamentos', []))
+            ->filter(fn ($codigo) => is_string($codigo) && trim($codigo) !== '')
+            ->map(fn ($codigo) => trim($codigo))
+            ->unique(fn ($codigo) => mb_strtoupper($codigo, 'UTF-8'))
+            ->values();
+
+        if ($fundamentos->isNotEmpty()) {
+            $this->applyFundamentosFilter($query, $fundamentos);
+        }
+
         if ($request->filled('q')) {
             $like = '%' . trim((string) $request->query('q')) . '%';
             $query->where(function (Builder $where) use ($like) {
@@ -290,6 +301,98 @@ class ConduceLegalidadVehiculosReporteService
                         });
                 });
         });
+    }
+
+    private function applyFundamentosFilter(Builder $query, Collection $codigos): void
+    {
+        $codigos = $codigos
+            ->map(fn ($codigo) => mb_strtoupper(trim((string) $codigo), 'UTF-8'))
+            ->all();
+
+        $query->where(function (Builder $where) use ($codigos) {
+            $where->whereIn(DB::raw('UPPER(TRIM(c.infraccion_codigo))'), $codigos)
+                ->orWhereIn(DB::raw('UPPER(TRIM(v.infraccion_codigo))'), $codigos);
+
+            if (Schema::hasTable('conduce_legalidad_captura_fundamentos')) {
+                $where->orWhereExists(function ($subquery) use ($codigos) {
+                    $subquery->selectRaw('1')
+                        ->from('conduce_legalidad_captura_fundamentos as f')
+                        ->whereColumn('f.captura_id', 'c.id')
+                        ->whereIn(DB::raw('UPPER(TRIM(f.infraccion_codigo))'), $codigos);
+                });
+            }
+
+            if (Schema::hasTable('conduce_legalidad_personas')) {
+                $where->orWhereExists(function ($subquery) use ($codigos) {
+                    $subquery->selectRaw('1')
+                        ->from('conduce_legalidad_personas as p')
+                        ->whereColumn('p.captura_id', 'c.id')
+                        ->whereIn(DB::raw('UPPER(TRIM(p.infraccion_codigo))'), $codigos);
+                });
+            }
+        });
+    }
+
+    private function opcionesFundamentos(): Collection
+    {
+        $codigos = collect();
+        $base = $this->baseQuery();
+
+        foreach (['c.infraccion_codigo', 'v.infraccion_codigo'] as $columna) {
+            $codigos = $codigos->merge(
+                (clone $base)
+                    ->whereNotNull($columna)
+                    ->whereRaw("TRIM({$columna}) <> ''")
+                    ->pluck($columna)
+            );
+        }
+
+        if (Schema::hasTable('conduce_legalidad_captura_fundamentos')) {
+            $codigos = $codigos->merge(
+                (clone $base)
+                    ->join('conduce_legalidad_captura_fundamentos as f', 'f.captura_id', '=', 'c.id')
+                    ->whereNotNull('f.infraccion_codigo')
+                    ->whereRaw("TRIM(f.infraccion_codigo) <> ''")
+                    ->pluck('f.infraccion_codigo')
+            );
+        }
+
+        if (Schema::hasTable('conduce_legalidad_personas')) {
+            $codigos = $codigos->merge(
+                (clone $base)
+                    ->join('conduce_legalidad_personas as p', 'p.captura_id', '=', 'c.id')
+                    ->whereNotNull('p.infraccion_codigo')
+                    ->whereRaw("TRIM(p.infraccion_codigo) <> ''")
+                    ->pluck('p.infraccion_codigo')
+            );
+        }
+
+        $codigos = $codigos
+            ->map(fn ($codigo) => trim((string) $codigo))
+            ->filter()
+            ->unique(fn ($codigo) => mb_strtoupper($codigo, 'UTF-8'))
+            ->values();
+
+        $catalogo = collect();
+        if ($codigos->isNotEmpty() && Schema::hasTable('licencia_punto_infracciones')) {
+            $catalogo = DB::table('licencia_punto_infracciones')
+                ->whereIn('codigo', $codigos)
+                ->get(['codigo', 'nombre'])
+                ->keyBy(fn ($item) => mb_strtoupper(trim((string) $item->codigo), 'UTF-8'));
+        }
+
+        return $codigos
+            ->map(function ($codigo) use ($catalogo) {
+                $item = $catalogo->get(mb_strtoupper($codigo, 'UTF-8'));
+                $nombre = trim((string) ($item->nombre ?? ''));
+
+                return [
+                    'codigo' => $codigo,
+                    'etiqueta' => $nombre !== '' ? $nombre . ' · ' . $codigo : $codigo,
+                ];
+            })
+            ->sortBy('etiqueta', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
     }
 
     private function distinctValues(Builder $query, string $expression): Collection

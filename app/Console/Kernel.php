@@ -40,6 +40,12 @@ class Kernel extends ConsoleKernel
             ->everyTwoMinutes()
             ->withoutOverlapping();
 
+        // Se ejecuta despues del recolector (el scheduler respeta este orden al
+        // no usar runInBackground) y materializa cruces/zonas sin solaparse.
+        $schedule->command('riesgo:recompute --windows=30,60,120')
+            ->everyFiveMinutes()
+            ->withoutOverlapping();
+
         // Mantiene coherente el estado del mapa con la recepción real de GPS.
         // El comando ya existía, pero si no se agenda un usuario puede permanecer
         // como "conectado" indefinidamente después de dejar de reportar.

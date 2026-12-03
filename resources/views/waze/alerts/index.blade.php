@@ -12,7 +12,7 @@
 
                 {{-- BOTÓN NUEVA VISTA RIESGO --}}
                 <a href="{{ route('waze.riesgo.index') }}" class="btn btn-warning">
-                    <i class="fas fa-exclamation-triangle"></i> Dashboard Riesgo
+                    <i class="fas fa-exclamation-triangle"></i> Radar operativo
                 </a>
 
                 <form method="GET" action="{{ route('waze.alerts.index') }}" class="d-flex" style="gap:8px;">

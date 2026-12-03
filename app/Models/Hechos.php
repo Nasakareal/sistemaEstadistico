@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Support\SpatialCellKey;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
 class Hechos extends Model
@@ -18,6 +20,8 @@ class Hechos extends Model
     private const NEXT_ID_LOCK_NAME = 'sistema_estadistico_hechos_next_id';
 
     private static bool $nextIdLockHeld = false;
+
+    private static array $cellKeyColumnCache = [];
 
     protected $table = 'hechos';
 
@@ -62,6 +66,7 @@ class Hechos extends Model
         'delegacion_id',
         'lat',
         'lng',
+        'cell_key',
         'km_recorridos',
         'calidad_geo',
         'nota_geo',
@@ -126,6 +131,13 @@ class Hechos extends Model
 
     protected static function booted(): void
     {
+        static::saving(function (Hechos $hecho): void {
+            if (!self::hasCellKeyColumn($hecho)) {
+                return;
+            }
+            $hecho->cell_key = SpatialCellKey::fromCoordinates($hecho->lat, $hecho->lng);
+        });
+
         static::creating(function (Hechos $hecho): void {
             $hecho->vincularServicioPatrullaActivo();
         });
@@ -176,6 +188,19 @@ class Hechos extends Model
 
         DB::selectOne('SELECT RELEASE_LOCK(?) AS released', [self::NEXT_ID_LOCK_NAME]);
         self::$nextIdLockHeld = false;
+    }
+
+    private static function hasCellKeyColumn(Hechos $hecho): bool
+    {
+        $connection = $hecho->getConnectionName() ?: (string) config('database.default');
+        $key = $connection . ':' . $hecho->getTable();
+
+        if (!array_key_exists($key, self::$cellKeyColumnCache)) {
+            self::$cellKeyColumnCache[$key] = Schema::connection($connection)
+                ->hasColumn($hecho->getTable(), 'cell_key');
+        }
+
+        return self::$cellKeyColumnCache[$key];
     }
 
     public function vehiculos(): BelongsToMany

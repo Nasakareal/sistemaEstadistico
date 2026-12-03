@@ -5,6 +5,7 @@ namespace App\Console\Commands;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Carbon\Carbon;
 
 class RecomputeRiskZones extends Command
@@ -25,8 +26,8 @@ class RecomputeRiskZones extends Command
         if ($windows->isEmpty()) $windows = collect([30, 60, 120]);
 
         try {
-            // 1) MATCHES: buscamos hechos recientes (ej: últimas 72 horas) con coords
-            //    y dentro de su ventana buscamos: ACCIDENT antes y JAM después en la misma celda.
+            // 1) MATCHES: buscamos hechos ocurridos en las últimas 72 horas y
+            //    aceptamos evidencia ACCIDENT previa o JAM posterior en la celda.
             $this->info('1) Generando matches...');
             $this->buildMatches($now);
 
@@ -52,9 +53,9 @@ class RecomputeRiskZones extends Command
         $beforeMin = 90;   // ACCIDENT puede estar hasta 90 min antes del hecho
         $afterMin  = 180;  // JAM puede estar hasta 180 min después del hecho
 
-        // Tomamos hechos recientes para no recalcular el mundo
-        // (ajusta a 7 días si quieres)
+        // Filtramos por el momento real del hecho, no por su fecha de captura.
         $since = $now->copy()->subHours(72)->toDateTimeString();
+        $until = $now->copy()->toDateTimeString();
 
         // Insert/Update con SQL para que sea rápido
         // Ojo: usamos cell_key ya precomputado
@@ -154,15 +155,27 @@ class RecomputeRiskZones extends Command
               ) AS min_hecho_to_jam,
 
               h.calle_norm,
-              (
-                SELECT w3.street_norm
-                FROM waze_alerts w3
-                WHERE w3.cell_key = h.cell_key
-                  AND w3.type = 'ACCIDENT'
-                  AND w3.published_at BETWEEN (TIMESTAMP(h.fecha, h.hora) - INTERVAL {$beforeMin} MINUTE)
-                                        AND  TIMESTAMP(h.fecha, h.hora)
-                ORDER BY w3.published_at DESC
-                LIMIT 1
+              COALESCE(
+                (
+                  SELECT w3.street_norm
+                  FROM waze_alerts w3
+                  WHERE w3.cell_key = h.cell_key
+                    AND w3.type = 'ACCIDENT'
+                    AND w3.published_at BETWEEN (TIMESTAMP(h.fecha, h.hora) - INTERVAL {$beforeMin} MINUTE)
+                                          AND  TIMESTAMP(h.fecha, h.hora)
+                  ORDER BY w3.published_at DESC
+                  LIMIT 1
+                ),
+                (
+                  SELECT w4.street_norm
+                  FROM waze_alerts w4
+                  WHERE w4.cell_key = h.cell_key
+                    AND w4.type = 'JAM'
+                    AND w4.published_at BETWEEN TIMESTAMP(h.fecha, h.hora)
+                                          AND (TIMESTAMP(h.fecha, h.hora) + INTERVAL {$afterMin} MINUTE)
+                  ORDER BY w4.published_at ASC
+                  LIMIT 1
+                )
               ) AS street_norm,
 
               NOW(), NOW()
@@ -170,9 +183,11 @@ class RecomputeRiskZones extends Command
             FROM hechos h
             WHERE h.cell_key IS NOT NULL
               AND h.cell_key != ''
-              AND h.created_at >= ?
+              AND h.fecha IS NOT NULL
+              AND h.hora IS NOT NULL
+              AND TIMESTAMP(h.fecha, h.hora) BETWEEN ? AND ?
             HAVING waze_accident_id IS NOT NULL
-               AND waze_first_jam_id IS NOT NULL
+                OR waze_first_jam_id IS NOT NULL
 
             ON DUPLICATE KEY UPDATE
               waze_accident_id = VALUES(waze_accident_id),
@@ -186,31 +201,37 @@ class RecomputeRiskZones extends Command
               updated_at = NOW()
         ";
 
-        DB::statement($sql, [$since]);
+        DB::statement($sql, [$since, $until]);
     }
 
     private function recomputeZones(Carbon $now, int $windowMin): void
     {
-        // Score simple:
-        // score = jams_window * (1 + hechos_hist/50)
-        // Ajusta el divisor 50 a gusto.
+        // Materializacion compacta para consumidores legados. Es un indice
+        // acotado, no una probabilidad, y usa una exposicion historica fija.
+        $historySince = $now->copy()->subDays(729)->toDateString();
+        $historyUntil = $now->copy()->toDateString();
+        $calculatedAt = $now->toDateTimeString();
 
-        // Históricos por cell
-        // (si queremos “últimos 12 meses”, cambiar aquí)
         $histSql = "
             SELECT cell_key, COUNT(*) AS hechos_hist
             FROM hechos
-            WHERE cell_key IS NOT NULL AND cell_key != ''
+            WHERE cell_key IS NOT NULL
+              AND cell_key != ''
+              AND fecha BETWEEN ? AND ?
             GROUP BY cell_key
         ";
 
         // Jams recientes por cell
+        $windowSince = $now->copy()->subMinutes($windowMin)->toDateTimeString();
+        $observedAtSql = Schema::hasColumn('waze_alerts', 'last_seen_at')
+            ? 'COALESCE(last_seen_at, published_at)'
+            : 'published_at';
         $jamsSql = "
             SELECT cell_key, COUNT(*) AS jams_window
             FROM waze_alerts
             WHERE type='JAM'
               AND cell_key IS NOT NULL AND cell_key != ''
-              AND published_at >= (NOW() - INTERVAL {$windowMin} MINUTE)
+              AND {$observedAtSql} >= ?
             GROUP BY cell_key
         ";
 
@@ -220,12 +241,16 @@ class RecomputeRiskZones extends Command
             (cell_key, corredor, window_min, hechos_hist, jams_window, score, calculated_at, created_at, updated_at)
             SELECT
               x.cell_key,
-              NULL AS corredor,
+              '' AS corredor,
               {$windowMin} AS window_min,
               x.hechos_hist,
               y.jams_window,
-              ROUND((y.jams_window * (1 + (x.hechos_hist / 50))), 2) AS score,
-              NOW(),
+              LEAST(100, ROUND(
+                  (35 * (1 - EXP(-x.hechos_hist / 20)))
+                  + (65 * (1 - EXP(-y.jams_window / 2))),
+                  2
+              )) AS score,
+              ?,
               NOW(),
               NOW()
             FROM ({$histSql}) x
@@ -239,6 +264,15 @@ class RecomputeRiskZones extends Command
               updated_at = NOW()
         ";
 
-        DB::statement($sql);
+        DB::statement($sql, [$calculatedAt, $historySince, $historyUntil, $windowSince]);
+
+        // Una celda que ya no tiene congestion en la ventana no participa en el
+        // SELECT anterior. Retiramos su materializacion vieja para que ningun
+        // consumidor confunda una zona caducada con senal actual.
+        DB::table('risk_zones')
+            ->where('window_min', $windowMin)
+            ->where('corredor', '')
+            ->where('calculated_at', '<>', $calculatedAt)
+            ->delete();
     }
 }

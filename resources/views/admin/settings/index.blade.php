@@ -575,9 +575,9 @@
                         <i class="fa-solid fa-radar"></i>
                     </div>
                     <div class="sv-card__body">
-                        <div class="sv-card__title">Radar de Riesgo</div>
-                        <div class="sv-card__desc">Mapa/consulta de zonas con mayor incidencia.</div>
-                        <a href="{{ route('radar.riesgo') }}" class="btn sv-btn">
+                        <div class="sv-card__title">Radar operativo de riesgo vial</div>
+                        <div class="sv-card__desc">Prioridades espaciales explicables con historia, horario, severidad y Waze.</div>
+                        <a href="{{ route('waze.riesgo.index') }}" class="btn sv-btn">
                             <i class="fas fa-arrow-right"></i> Acceder
                         </a>
                     </div>

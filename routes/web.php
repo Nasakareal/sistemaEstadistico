@@ -269,7 +269,7 @@ Route::prefix('conduce-legalidad')->middleware(['auth'])->group(function () {
         ->name('conduce_legalidad.show');
 });
 
-Route::middleware(['auth'])->group(function () {
+Route::middleware(['auth', 'can:ver mapa'])->group(function () {
     Route::get('/waze/riesgo', [RiesgoDashboardController::class, 'index'])->name('waze.riesgo.index');
     Route::get('/waze/riesgo/data', [RiesgoDashboardController::class, 'data'])->name('waze.riesgo.data');
 });

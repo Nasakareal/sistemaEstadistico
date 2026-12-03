@@ -59,6 +59,10 @@ class WazeAlertDeduplicationService
             return 'accident';
         }
 
+        if (preg_match('/(^|\s)JAM(?:_|\s|$)/', $text) === 1) {
+            return 'jam';
+        }
+
         if (strpos($text, 'ROAD_CLOSED') !== false
             || strpos($text, 'CLOSED') !== false
             || strpos($text, 'BLOCK') !== false

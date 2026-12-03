@@ -12,11 +12,15 @@ class FomentoCulturaVialProgramaController extends Controller
 {
     public function create(ActividadSubcategoria $actividadSubcategoria)
     {
+        $this->asegurarSubcategoriaGestionable($actividadSubcategoria, request());
+
         return view('admin.settings.catalogos_actividades.fomento_programas.create', compact('actividadSubcategoria'));
     }
 
     public function store(Request $request, ActividadSubcategoria $actividadSubcategoria)
     {
+        $this->asegurarSubcategoriaGestionable($actividadSubcategoria, $request);
+
         $validated = $request->validate([
             'nombre' => [
                 'required',
@@ -43,12 +47,16 @@ class FomentoCulturaVialProgramaController extends Controller
     public function edit(FomentoCulturaVialPrograma $fomentoPrograma)
     {
         $fomentoPrograma->load('subcategoria');
+        $this->asegurarSubcategoriaGestionable($fomentoPrograma->subcategoria, request());
 
         return view('admin.settings.catalogos_actividades.fomento_programas.edit', compact('fomentoPrograma'));
     }
 
     public function update(Request $request, FomentoCulturaVialPrograma $fomentoPrograma)
     {
+        $fomentoPrograma->loadMissing('subcategoria');
+        $this->asegurarSubcategoriaGestionable($fomentoPrograma->subcategoria, $request);
+
         $validated = $request->validate([
             'nombre' => [
                 'required',
@@ -78,8 +86,42 @@ class FomentoCulturaVialProgramaController extends Controller
 
     public function destroy(FomentoCulturaVialPrograma $fomentoPrograma)
     {
+        $fomentoPrograma->loadMissing('subcategoria');
+        $this->asegurarSubcategoriaGestionable($fomentoPrograma->subcategoria, request());
+
         $fomentoPrograma->delete();
 
         return redirect()->route('catalogos_actividades.index')->with('success', 'Programa de Fomento eliminado correctamente.');
+    }
+
+    private function asegurarSubcategoriaVisible(?ActividadSubcategoria $subcategoria, Request $request): void
+    {
+        if (!$subcategoria) {
+            abort(404);
+        }
+
+        $subcategoria->loadMissing('categoria');
+
+        abort_unless(
+            $subcategoria->esVisiblePara($request->user())
+                && $subcategoria->categoria
+                && $subcategoria->categoria->esVisiblePara($request->user()),
+            404
+        );
+    }
+
+    private function asegurarSubcategoriaGestionable(?ActividadSubcategoria $subcategoria, Request $request): void
+    {
+        $this->asegurarSubcategoriaVisible($subcategoria, $request);
+
+        $usuario = $request->user();
+        $administradorUnidadDos = $usuario
+            && method_exists($usuario, 'isAdministrador')
+            && $usuario->isAdministrador()
+            && (int) $usuario->unidad_id === 2;
+
+        if ($administradorUnidadDos) {
+            abort_unless((int) $subcategoria->unidad_id === 2, 403);
+        }
     }
 }

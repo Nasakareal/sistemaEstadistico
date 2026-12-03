@@ -58,6 +58,7 @@ class ActividadController extends Controller
         $actividades = $query->get();
 
         $categorias = ActividadCategoria::query()
+            ->visiblesPara($usuario)
             ->where('activo', 1)
             ->orderBy('nombre')
             ->get();
@@ -146,6 +147,7 @@ class ActividadController extends Controller
         $this->authorize('crear actividades');
 
         $categorias = ActividadCategoria::query()
+            ->visiblesPara(Auth::user())
             ->where('activo', 1)
             ->orderBy('nombre')
             ->get();
@@ -515,6 +517,7 @@ class ActividadController extends Controller
         }
 
         $categorias = ActividadCategoria::query()
+            ->visiblesPara($usuario)
             ->where('activo', 1)
             ->orderBy('nombre')
             ->get();
@@ -789,6 +792,8 @@ class ActividadController extends Controller
     {
         $usuario = Auth::user();
 
+        abort_unless($categoria->esVisiblePara($usuario), 404);
+
         $items = $this->obtenerSubcategoriasDisponibles((int) $categoria->id, $usuario)
             ->map(function ($item) {
                 return [
@@ -965,6 +970,14 @@ class ActividadController extends Controller
 
     private function subcategoriaPermitidaParaUsuario(int $categoriaId, int $subcategoriaId, $usuario): bool
     {
+        if (!ActividadCategoria::query()
+            ->visiblesPara($usuario)
+            ->whereKey($categoriaId)
+            ->where('activo', 1)
+            ->exists()) {
+            return false;
+        }
+
         $unidadId = (int) ($usuario->unidad_id ?? 0);
 
         $query = ActividadSubcategoria::query()

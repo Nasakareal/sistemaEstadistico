@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\ActividadCategoria;
+use App\Models\ActividadSubcategoria;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
@@ -669,8 +671,9 @@ class EstadisticasActividadesController extends Controller
 
     public function catalogoCategorias(Request $request)
     {
-        return $this->cachedJson($request, 'catalogoCategorias', function () {
-            return DB::table('actividad_categorias')
+        return $this->cachedJson($request, 'catalogoCategorias', function () use ($request) {
+            return ActividadCategoria::query()
+                ->visiblesPara($request->user())
                 ->where('activo', 1)
                 ->select('id', 'nombre', 'slug')
                 ->orderBy('nombre')
@@ -681,7 +684,8 @@ class EstadisticasActividadesController extends Controller
     public function catalogoSubcategorias(Request $request)
     {
         return $this->cachedJson($request, 'catalogoSubcategorias', function () use ($request) {
-            $q = DB::table('actividad_subcategorias')
+            $q = ActividadSubcategoria::query()
+                ->visiblesPara($request->user())
                 ->where('activo', 1)
                 ->select('id', 'actividad_categoria_id', 'unidad_id', 'nombre', 'slug');
 
@@ -689,6 +693,15 @@ class EstadisticasActividadesController extends Controller
             $unidadId = trim((string)$request->query('unidad_id', $request->query('unidad_org_id', '')));
 
             if ($categoriaId !== '') {
+                $categoriaVisible = ActividadCategoria::query()
+                    ->visiblesPara($request->user())
+                    ->whereKey($categoriaId)
+                    ->exists();
+
+                if (!$categoriaVisible) {
+                    return collect();
+                }
+
                 $q->where('actividad_categoria_id', $categoriaId);
             }
 

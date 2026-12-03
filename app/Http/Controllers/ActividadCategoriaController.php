@@ -10,15 +10,20 @@ use Illuminate\Support\Str;
 
 class ActividadCategoriaController extends Controller
 {
-    public function index()
+    public function index(Request $request)
     {
-        $categorias = ActividadCategoria::with(['subcategorias' => function ($query) {
-            $query->orderBy('nombre');
+        $usuario = $request->user();
+        $administradorUnidadDos = $this->esAdministradorUnidadDos($usuario);
+        $categorias = ActividadCategoria::query()
+            ->visiblesPara($usuario)
+            ->with(['subcategorias' => function ($query) use ($usuario) {
+                $query->visiblesPara($usuario)->orderBy('nombre');
         }])
             ->orderBy('nombre')
             ->get();
 
         $fomentoSubcategorias = ActividadSubcategoria::query()
+            ->visiblesPara($usuario)
             ->whereHas('categoria', function ($query) {
                 $query->where('slug', 'capacitaciones');
             })
@@ -43,7 +48,8 @@ class ActividadCategoriaController extends Controller
         return view('admin.settings.catalogos_actividades.index', compact(
             'categorias',
             'fomentoSubcategorias',
-            'fomentoProgramasPorSubcategoria'
+            'fomentoProgramasPorSubcategoria',
+            'administradorUnidadDos'
         ));
     }
 
@@ -60,6 +66,7 @@ class ActividadCategoriaController extends Controller
         ]);
 
         ActividadCategoria::create([
+            'unidad_id' => $this->unidadCatalogoParaNuevaCategoria($request),
             'nombre' => $request->nombre,
             'slug' => Str::slug($request->nombre),
             'activo' => $request->has('activo') ? 1 : 0,
@@ -70,11 +77,15 @@ class ActividadCategoriaController extends Controller
 
     public function edit(ActividadCategoria $actividadCategoria)
     {
+        $this->asegurarCategoriaGestionable($actividadCategoria, request());
+
         return view('admin.settings.catalogos_actividades.categorias.edit', compact('actividadCategoria'));
     }
 
     public function update(Request $request, ActividadCategoria $actividadCategoria)
     {
+        $this->asegurarCategoriaGestionable($actividadCategoria, $request);
+
         $request->validate([
             'nombre' => 'required|string|max:120|unique:actividad_categorias,nombre,' . $actividadCategoria->id,
             'activo' => 'nullable|boolean',
@@ -91,8 +102,39 @@ class ActividadCategoriaController extends Controller
 
     public function destroy(ActividadCategoria $actividadCategoria)
     {
+        $this->asegurarCategoriaGestionable($actividadCategoria, request());
+
         $actividadCategoria->delete();
 
         return redirect()->route('catalogos_actividades.index')->with('success', 'Categoría eliminada correctamente.');
+    }
+
+    private function unidadCatalogoParaNuevaCategoria(Request $request): ?int
+    {
+        $usuario = $request->user();
+
+        return $this->esAdministradorUnidadDos($usuario) ? 2 : null;
+    }
+
+    private function asegurarCategoriaVisible(ActividadCategoria $categoria, Request $request): void
+    {
+        abort_unless($categoria->esVisiblePara($request->user()), 404);
+    }
+
+    private function asegurarCategoriaGestionable(ActividadCategoria $categoria, Request $request): void
+    {
+        $this->asegurarCategoriaVisible($categoria, $request);
+
+        if ($this->esAdministradorUnidadDos($request->user())) {
+            abort_unless((int) $categoria->unidad_id === 2, 403);
+        }
+    }
+
+    private function esAdministradorUnidadDos($usuario): bool
+    {
+        return $usuario
+            && method_exists($usuario, 'isAdministrador')
+            && $usuario->isAdministrador()
+            && (int) $usuario->unidad_id === 2;
     }
 }

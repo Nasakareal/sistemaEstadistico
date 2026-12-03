@@ -55,6 +55,12 @@ class RolesAndPermissionsSeeder extends Seeder
             'editar actividades',
             'eliminar actividades',
 
+            // Catálogos de actividades
+            'ver catalogos actividades',
+            'crear catalogos actividades',
+            'editar catalogos actividades',
+            'eliminar catalogos actividades',
+
             // Operativos de carreteras
             'ver operativos carreteras',
             'crear operativos carreteras',

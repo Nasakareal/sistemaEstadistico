@@ -1008,6 +1008,7 @@ class ActividadController extends Controller
         $usuarioEsFomento = $fomentoManager->usuarioEsFomento(Auth::user());
 
         $items = ActividadCategoria::query()
+            ->visiblesPara(Auth::user())
             ->where('activo', 1)
             ->orderBy('nombre')
             ->get(['id', 'nombre', 'slug'])
@@ -1029,6 +1030,13 @@ class ActividadController extends Controller
     public function subcategorias(ActividadCategoria $categoria)
     {
         $usuario = Auth::user();
+
+        if (!$categoria->esVisiblePara($usuario)) {
+            return response()->json([
+                'ok' => false,
+                'message' => 'Categoría no encontrada.',
+            ], 404);
+        }
 
         $programas = FomentoCulturaVialPrograma::query()
             ->where('activo', 1)
@@ -1084,6 +1092,14 @@ class ActividadController extends Controller
 
     private function subcategoriaPermitidaParaUsuario(int $categoriaId, int $subcategoriaId, $usuario): bool
     {
+        if (!ActividadCategoria::query()
+            ->visiblesPara($usuario)
+            ->whereKey($categoriaId)
+            ->where('activo', 1)
+            ->exists()) {
+            return false;
+        }
+
         $unidadId = (int) ($usuario->unidad_id ?? 0);
 
         $query = ActividadSubcategoria::query()

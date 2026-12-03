@@ -54,6 +54,9 @@
 
                                     <td>
                                         <strong>{{ $categoria->nombre }}</strong>
+                                        @if($categoria->unidad_id)
+                                            <span class="badge badge-info ml-1">Solo Unidad {{ $categoria->unidad_id }}</span>
+                                        @endif
                                     </td>
 
                                     <td>
@@ -80,6 +83,12 @@
 
                                                     {{ $subcategoria->nombre }}
 
+                                                    @if($subcategoria->unidad_id)
+                                                        <span class="badge badge-info">
+                                                            Solo Unidad {{ $subcategoria->unidad_id }}
+                                                        </span>
+                                                    @endif
+
                                                     @if($subcategoria->activo)
                                                         <span class="badge badge-success">
                                                             Activa
@@ -93,13 +102,16 @@
                                                     <div class="btn-group btn-group-sm ml-2">
 
                                                         @can('editar catalogos actividades')
+                                                            @if(!$administradorUnidadDos || (int) $subcategoria->unidad_id === 2)
                                                             <a href="{{ route('catalogos_actividades.subcategorias.edit', $subcategoria->id) }}"
                                                                class="btn btn-success btn-sm">
                                                                 <i class="fa-regular fa-pen-to-square"></i>
                                                             </a>
+                                                            @endif
                                                         @endcan
 
                                                         @can('eliminar catalogos actividades')
+                                                            @if(!$administradorUnidadDos || (int) $subcategoria->unidad_id === 2)
                                                             <form action="{{ route('catalogos_actividades.subcategorias.destroy', $subcategoria->id) }}"
                                                                   method="POST"
                                                                   style="display:inline-block;">
@@ -111,6 +123,7 @@
                                                                     <i class="fa-regular fa-trash-can"></i>
                                                                 </button>
                                                             </form>
+                                                            @endif
                                                         @endcan
 
                                                     </div>
@@ -141,13 +154,16 @@
                                             @endcan
 
                                             @can('editar catalogos actividades')
+                                                @if(!$administradorUnidadDos || (int) $categoria->unidad_id === 2)
                                                 <a href="{{ route('catalogos_actividades.categorias.edit', $categoria->id) }}"
                                                    class="btn btn-success btn-sm">
                                                     <i class="fa-regular fa-pen-to-square"></i>
                                                 </a>
+                                                @endif
                                             @endcan
 
                                             @can('eliminar catalogos actividades')
+                                                @if(!$administradorUnidadDos || (int) $categoria->unidad_id === 2)
                                                 <form action="{{ route('catalogos_actividades.categorias.destroy', $categoria->id) }}"
                                                       method="POST"
                                                       style="display:inline-block;">
@@ -161,6 +177,7 @@
                                                     </button>
 
                                                 </form>
+                                                @endif
                                             @endcan
 
                                         </div>
@@ -217,13 +234,16 @@
 
                                                         <div class="btn-group btn-group-sm ml-2">
                                                             @can('editar catalogos actividades')
+                                                                @if(!$administradorUnidadDos || (int) $subcategoria->unidad_id === 2)
                                                                 <a href="{{ route('catalogos_actividades.fomento_programas.edit', $programa->id) }}"
                                                                    class="btn btn-success btn-sm">
                                                                     <i class="fa-regular fa-pen-to-square"></i>
                                                                 </a>
+                                                                @endif
                                                             @endcan
 
                                                             @can('eliminar catalogos actividades')
+                                                                @if(!$administradorUnidadDos || (int) $subcategoria->unidad_id === 2)
                                                                 <form action="{{ route('catalogos_actividades.fomento_programas.destroy', $programa->id) }}"
                                                                       method="POST"
                                                                       style="display:inline-block;">
@@ -235,6 +255,7 @@
                                                                         <i class="fa-regular fa-trash-can"></i>
                                                                     </button>
                                                                 </form>
+                                                                @endif
                                                             @endcan
                                                         </div>
                                                     </li>
@@ -245,10 +266,12 @@
                                         </td>
                                         <td>
                                             @can('crear catalogos actividades')
+                                                @if(!$administradorUnidadDos || (int) $subcategoria->unidad_id === 2)
                                                 <a href="{{ route('catalogos_actividades.fomento_programas.create', $subcategoria->id) }}"
                                                    class="btn btn-primary btn-sm">
                                                     <i class="fa-solid fa-plus"></i> Nuevo programa
                                                 </a>
+                                                @endif
                                             @endcan
                                         </td>
                                     </tr>

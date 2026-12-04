@@ -131,6 +131,14 @@ class DepositosVehicularesReporteController extends Controller
             $q->whereDate(DB::raw($fecha), '<=', $request->query('hasta'));
         }
 
+        if ($request->filled('hora_desde')) {
+            $q->whereRaw($this->horaIngreso() . ' >= ?', [$request->query('hora_desde')]);
+        }
+
+        if ($request->filled('hora_hasta')) {
+            $q->whereRaw($this->horaIngreso() . ' <= ?', [$request->query('hora_hasta')]);
+        }
+
         if ($request->filled('unidad_id')) {
             $q->whereRaw($this->unidad() . ' = ?', [(int) $request->query('unidad_id')]);
         }
@@ -250,6 +258,13 @@ class DepositosVehicularesReporteController extends Controller
         $fechaActividad = $this->columna('actividades', 'fecha') ? 'a.fecha' : 'a.created_at';
 
         return "COALESCE(DATE(h.fecha), DATE({$fechaActividad}), DATE(v.fecha_inventario_grua))";
+    }
+
+    private function horaIngreso(): string
+    {
+        $horaActividad = $this->columna('actividades', 'hora') ? 'TIME(a.hora)' : 'TIME(a.created_at)';
+
+        return "COALESCE(TIME(h.hora), {$horaActividad})";
     }
 
     private function unidad(): string
@@ -416,6 +431,8 @@ class DepositosVehicularesReporteController extends Controller
         $reglas = [
             'desde' => ['nullable', 'date'],
             'hasta' => ['nullable', 'date', 'after_or_equal:desde'],
+            'hora_desde' => ['nullable', 'date_format:H:i'],
+            'hora_hasta' => ['nullable', 'date_format:H:i'],
             'fecha_campo' => ['nullable', Rule::in(['ingreso', 'egreso'])],
             'unidad_id' => ['nullable', 'integer', 'min:1'],
             'origen' => ['nullable', Rule::in(['SINIESTROS', 'ACTIVIDADES', 'OTROS'])],

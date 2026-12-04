@@ -28,6 +28,7 @@ use App\Http\Controllers\LicenciaPuntosController;
 use App\Http\Controllers\ListaController;
 use App\Http\Controllers\MapaPatrullasController;
 use App\Http\Controllers\MapaIncidenciasController;
+use App\Http\Controllers\MobileAppRedirectController;
 use App\Http\Controllers\OficioController;
 use App\Http\Controllers\PatrullaController;
 use App\Http\Controllers\RoleController;
@@ -359,6 +360,10 @@ Route::prefix('admin/settings/licencias-puntos/infracciones')->middleware(['auth
 
 // Las cuentas deben ser creadas por administradores; no se permite auto-registro.
 Auth::routes(['register' => false]);
+
+Route::get('/abrir-app', [MobileAppRedirectController::class, 'show'])
+    ->middleware('auth')
+    ->name('mobile_app.open');
 
 Route::prefix('comunicaciones')->middleware(['auth'])->group(function () {
     Route::get('/', [ComunicacionController::class, 'index'])->name('comunicaciones.index');

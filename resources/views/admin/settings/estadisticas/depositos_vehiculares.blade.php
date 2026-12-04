@@ -104,6 +104,14 @@
                             <label for="hasta">Hasta</label>
                             <input id="hasta" name="hasta" type="date" class="form-control" value="{{ request('hasta') }}">
                         </div>
+                        <div class="col-lg-2 col-md-3 col-6 mb-3">
+                            <label for="hora_desde">Hora desde</label>
+                            <input id="hora_desde" name="hora_desde" type="time" class="form-control" value="{{ request('hora_desde') }}">
+                        </div>
+                        <div class="col-lg-2 col-md-3 col-6 mb-3">
+                            <label for="hora_hasta">Hora hasta</label>
+                            <input id="hora_hasta" name="hora_hasta" type="time" class="form-control" value="{{ request('hora_hasta') }}">
+                        </div>
                         <div class="col-lg-2 col-md-6 mb-3">
                             <label for="estado">Situación</label>
                             <select id="estado" name="estado" class="form-control">
@@ -185,7 +193,7 @@
                         </div>
                     </div>
                 </form>
-                <p class="dv-note mb-0"><i class="fa-solid fa-circle-info"></i> La fecha de ingreso es una referencia obtenida del hecho, actividad o inventario; puede no coincidir con la recepción física en el depósito.</p>
+                <p class="dv-note mb-0"><i class="fa-solid fa-circle-info"></i> La fecha de ingreso es una referencia obtenida del hecho, actividad o inventario; puede no coincidir con la recepción física en el depósito. Las horas filtran la hora registrada en el hecho o la actividad de origen.</p>
             </div>
         </div>
     </div>

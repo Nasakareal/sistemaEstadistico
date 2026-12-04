@@ -25,6 +25,7 @@ class ComunicacionController extends Controller
 
         $recibidas = ComunicacionDestinatario::query()
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->with([
                 'comunicacion.remitente:id,name,nombres,apellido_paterno,apellido_materno',
                 'comunicacion.unidad:id,nombre',
@@ -369,6 +370,7 @@ class ComunicacionController extends Controller
                 'user_id',
                 $actor->id
             )
+            ->whereNull('archivado_at')
             ->first();
 
         $esRemitente =
@@ -602,6 +604,7 @@ class ComunicacionController extends Controller
 
         $ultimo = ComunicacionDestinatario::query()
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->whereNull('leido_at')
             ->with([
                 'comunicacion.remitente:id,name,nombres,apellido_paterno,apellido_materno',
@@ -719,6 +722,7 @@ class ComunicacionController extends Controller
                     'comunicacion_id',
                     $entrantesIds
                 )
+                ->whereNull('archivado_at')
                 ->whereNull('leido_at')
                 ->update([
                     'leido_at' => now(),
@@ -769,6 +773,19 @@ class ComunicacionController extends Controller
                         );
                 }
             )
+            ->where(function ($query) use ($actor) {
+                $query
+                    ->where('remitente_user_id', $actor->id)
+                    ->orWhere(function ($entrante) use ($actor) {
+                        $entrante
+                            ->where('destinatario_user_id', $actor->id)
+                            ->whereHas('destinatarios', function ($destinatario) use ($actor) {
+                                $destinatario
+                                    ->where('user_id', $actor->id)
+                                    ->whereNull('archivado_at');
+                            });
+                    });
+            })
             ->with([
                 'remitente:id,name,nombres,apellido_paterno,apellido_materno',
                 'adjuntos',
@@ -906,6 +923,7 @@ class ComunicacionController extends Controller
                 'user_id',
                 $actor->id
             )
+            ->whereNull('archivado_at')
             ->firstOrFail();
 
         if (is_null($registro->leido_at)) {
@@ -945,6 +963,7 @@ class ComunicacionController extends Controller
                 'user_id',
                 $actor->id
             )
+            ->whereNull('archivado_at')
             ->firstOrFail();
 
         $cambios = [];
@@ -1232,6 +1251,7 @@ class ComunicacionController extends Controller
                 'user_id',
                 $actor->id
             )
+            ->whereNull('archivado_at')
             ->exists();
     }
 
@@ -1562,6 +1582,7 @@ class ComunicacionController extends Controller
     ): int {
         return ComunicacionDestinatario::query()
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->whereNull('leido_at')
             ->count();
     }

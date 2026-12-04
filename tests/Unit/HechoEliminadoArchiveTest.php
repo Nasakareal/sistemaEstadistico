@@ -95,6 +95,8 @@ class HechoEliminadoArchiveTest extends TestCase
 
         $this->assertStringContainsString('hechos-actions-menu-toggle', $index);
         $this->assertStringContainsString('fa-ellipsis-vertical', $index);
+        $this->assertStringContainsString('hechos-action-item--show', $index);
+        $this->assertStringContainsString('Ver detalle', $index);
         $this->assertStringContainsString('Marcar como relevante', $index);
         $this->assertStringContainsString('Quitar de relevantes', $index);
         $this->assertStringContainsString('hechos-action-item--whatsapp btn-compartir-hecho', $index);
@@ -104,7 +106,7 @@ class HechoEliminadoArchiveTest extends TestCase
         $this->assertStringNotContainsString('class="btn btn-outline-warning btn-sm"', $index);
     }
 
-    public function test_fila_del_listado_abre_el_detalle_sin_boton_de_ojo(): void
+    public function test_fila_y_menu_del_listado_abren_el_detalle(): void
     {
         $index = $this->source('resources/views/hechos/index.blade.php');
 
@@ -112,7 +114,8 @@ class HechoEliminadoArchiveTest extends TestCase
         $this->assertStringContainsString('data-show-url="{{ route(\'hechos.show\'', $index);
         $this->assertStringContainsString("#hechos tbody .hecho-row-link", $index);
         $this->assertStringContainsString("event.target.closest('a, button, form, input, select, textarea, .dropdown-menu')", $index);
-        $this->assertStringNotContainsString('fa-regular fa-eye', $index);
+        $this->assertStringContainsString('fa-regular fa-eye', $index);
+        $this->assertStringContainsString("route('hechos.show', \$hecho->id)", $index);
     }
 
     private function source(string $path): string

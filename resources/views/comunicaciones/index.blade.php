@@ -142,6 +142,24 @@
 
                     @if ($recibidas->count() > 0)
 
+                        <div class="d-flex flex-wrap justify-content-between align-items-center border-bottom p-3">
+                            <small class="text-muted mr-3">
+                                Las órdenes pendientes de enterado no se eliminarán.
+                            </small>
+
+                            <form method="POST"
+                                  action="{{ route('comunicaciones.recibidas.destroy') }}"
+                                  onsubmit="return confirm('¿Quitar de tu bandeja todas las comunicaciones atendidas?');">
+                                @csrf
+                                @method('DELETE')
+
+                                <button type="submit" class="btn btn-outline-danger btn-sm">
+                                    <i class="fa-solid fa-trash-can mr-1"></i>
+                                    Limpiar recibidos
+                                </button>
+                            </form>
+                        </div>
+
                         <div class="table-responsive">
 
                             <table class="table table-hover mb-0 tabla-comunicaciones">
@@ -154,7 +172,7 @@
                                         <th>Tipo</th>
                                         <th>Fecha</th>
                                         <th>Estado</th>
-                                        <th style="width: 90px;">
+                                        <th style="width: 120px;">
                                             Acción
                                         </th>
                                     </tr>
@@ -307,6 +325,20 @@
                                                         <i class="fa-regular fa-eye"></i>
 
                                                     </a>
+
+                                                    <form method="POST"
+                                                          action="{{ route('comunicaciones.destroy', $comunicacion) }}"
+                                                          class="d-inline"
+                                                          onsubmit="return confirm('¿Quitar esta comunicación de tu bandeja?');">
+                                                        @csrf
+                                                        @method('DELETE')
+
+                                                        <button type="submit"
+                                                                class="btn btn-danger btn-sm"
+                                                                title="Eliminar de mi bandeja">
+                                                            <i class="fa-solid fa-trash-can"></i>
+                                                        </button>
+                                                    </form>
                                                 </td>
 
                                             </tr>

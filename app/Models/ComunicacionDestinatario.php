@@ -16,11 +16,13 @@ class ComunicacionDestinatario extends Model
         'user_id',
         'leido_at',
         'enterado_at',
+        'archivado_at',
     ];
 
     protected $casts = [
         'leido_at' => 'datetime',
         'enterado_at' => 'datetime',
+        'archivado_at' => 'datetime',
     ];
 
     public function comunicacion()

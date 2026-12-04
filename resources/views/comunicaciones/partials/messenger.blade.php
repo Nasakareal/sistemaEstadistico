@@ -30,6 +30,15 @@
 
             <div>
 
+                <button type="button"
+                        id="svMessengerClear"
+                        class="sv-header-btn"
+                        title="Limpiar mensajes atendidos">
+
+                    <i class="fa-solid fa-trash-can"></i>
+
+                </button>
+
                 <a href="{{ route('comunicaciones.index') }}"
                    class="sv-header-btn"
                    title="Centro de comunicaciones">
@@ -748,7 +757,8 @@
             usuarios: @json(route('comunicaciones.destinatarios')),
             index: @json(route('comunicaciones.index')),
             store: @json(route('comunicaciones.store')),
-            pendientes: @json(route('comunicaciones.no_leidas.count'))
+            pendientes: @json(route('comunicaciones.no_leidas.count')),
+            limpiar: @json(route('comunicaciones.recibidas.destroy'))
         };
 
         const csrf = @json(csrf_token());
@@ -1470,6 +1480,58 @@
             function () {
 
                 $panel.addClass('d-none');
+            }
+        );
+
+        $('#svMessengerClear').on(
+            'click',
+            function () {
+
+                if (!window.confirm(
+                    '¿Quitar de tu bandeja todos los mensajes atendidos? Las órdenes pendientes de enterado se conservarán.'
+                )) {
+                    return;
+                }
+
+                const $boton = $(this);
+                $boton.prop('disabled', true);
+
+                $.ajax({
+                    url: urls.limpiar,
+                    method: 'DELETE',
+                    headers: {
+                        'X-CSRF-TOKEN': csrf,
+                        'Accept': 'application/json'
+                    },
+
+                    success: function (respuesta) {
+                        actualizarBadge(respuesta.no_leidas || 0);
+
+                        if (usuarioActual) {
+                            cargarConversacion(usuarioActual.id, false);
+                        } else {
+                            cargarUsuarios($buscar.val().trim());
+                        }
+
+                        let mensaje = respuesta.archivadas === 1
+                            ? 'Se quitó 1 mensaje de tu bandeja.'
+                            : 'Se quitaron ' + respuesta.archivadas + ' mensajes de tu bandeja.';
+
+                        if (respuesta.pendientes_enterado > 0) {
+                            mensaje += ' Quedaron ' + respuesta.pendientes_enterado + ' pendientes de enterado.';
+                        }
+
+                        window.alert(mensaje);
+                    },
+
+                    error: function () {
+                        window.alert('No fue posible limpiar los mensajes.');
+                    },
+
+                    complete: function () {
+                        $boton.prop('disabled', false);
+                    }
+                });
             }
         );
 

@@ -372,6 +372,8 @@ Route::prefix('comunicaciones')->middleware(['auth'])->group(function () {
     Route::get('/destinatarios', [ComunicacionController::class, 'destinatarios'])->name('comunicaciones.destinatarios');
     Route::get('/no-leidas/count', [ComunicacionController::class, 'countNoLeidas'])->name('comunicaciones.no_leidas.count');
     Route::get('/adjuntos/{adjunto}', [ComunicacionController::class, 'verAdjunto'])->whereNumber('adjunto')->name('comunicaciones.adjuntos.show');
+    Route::delete('/recibidas', [ComunicacionController::class, 'vaciarRecibidas'])->name('comunicaciones.recibidas.destroy');
+    Route::delete('/{comunicacion}', [ComunicacionController::class, 'destroyRecibida'])->whereNumber('comunicacion')->name('comunicaciones.destroy');
     Route::get('/{comunicacion}', [ComunicacionController::class, 'show'])->whereNumber('comunicacion')->name('comunicaciones.show');
     Route::post('/{comunicacion}/leer', [ComunicacionController::class, 'marcarLeido'])->whereNumber('comunicacion')->name('comunicaciones.leer');
     Route::post('/{comunicacion}/enterado', [ComunicacionController::class, 'marcarEnterado'])->whereNumber('comunicacion')->name('comunicaciones.enterado');

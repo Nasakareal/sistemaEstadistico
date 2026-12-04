@@ -32,6 +32,7 @@ class ComunicacionController extends Controller
 
         $recibidas = ComunicacionDestinatario::query()
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->with([
                 'comunicacion.remitente:id,name,nombres,apellido_paterno,apellido_materno',
                 'comunicacion.unidad:id,nombre',
@@ -320,6 +321,7 @@ class ComunicacionController extends Controller
         $registroDestinatario = ComunicacionDestinatario::query()
             ->where('comunicacion_id', $comunicacion->id)
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->first();
 
         $esRemitente =
@@ -481,6 +483,7 @@ class ComunicacionController extends Controller
 
         $ultimo = ComunicacionDestinatario::query()
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->whereNull('leido_at')
             ->with([
                 'comunicacion.remitente:id,name,nombres,apellido_paterno,apellido_materno',
@@ -508,6 +511,7 @@ class ComunicacionController extends Controller
         $registro = ComunicacionDestinatario::query()
             ->where('comunicacion_id', $comunicacion->id)
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->firstOrFail();
 
         if (is_null($registro->leido_at)) {
@@ -542,6 +546,7 @@ class ComunicacionController extends Controller
         $registro = ComunicacionDestinatario::query()
             ->where('comunicacion_id', $comunicacion->id)
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->firstOrFail();
 
         $cambios = [];
@@ -573,6 +578,103 @@ class ComunicacionController extends Controller
             'success',
             'Se registró tu confirmación de enterado.'
         );
+    }
+
+    public function destroyRecibida(
+        Request $request,
+        Comunicacion $comunicacion
+    ) {
+        $actor = Auth::user();
+
+        $registro = ComunicacionDestinatario::query()
+            ->where('comunicacion_id', $comunicacion->id)
+            ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
+            ->firstOrFail();
+
+        if ($comunicacion->requiere_enterado && is_null($registro->enterado_at)) {
+            throw ValidationException::withMessages([
+                'comunicacion' => 'Primero debes confirmar de enterado esta comunicación.',
+            ]);
+        }
+
+        $ahora = now();
+        $registro->update([
+            'leido_at' => $registro->leido_at ?: $ahora,
+            'archivado_at' => $ahora,
+        ]);
+
+        if ($this->quiereJson($request)) {
+            return response()->json([
+                'ok' => true,
+                'no_leidas' => $this->numeroNoLeidas($actor),
+            ]);
+        }
+
+        return redirect()
+            ->route('comunicaciones.index')
+            ->with('success', 'La comunicación se quitó de tu bandeja.');
+    }
+
+    public function vaciarRecibidas(Request $request)
+    {
+        $actor = Auth::user();
+        $ahora = now();
+
+        $elegibles = ComunicacionDestinatario::query()
+            ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
+            ->where(function ($query) {
+                $query
+                    ->whereNotNull('enterado_at')
+                    ->orWhereHas('comunicacion', function ($comunicacion) {
+                        $comunicacion->where('requiere_enterado', false);
+                    });
+            });
+
+        $archivadas = (clone $elegibles)->count();
+
+        (clone $elegibles)
+            ->whereNull('leido_at')
+            ->update([
+                'leido_at' => $ahora,
+                'updated_at' => $ahora,
+            ]);
+
+        $elegibles->update([
+            'archivado_at' => $ahora,
+            'updated_at' => $ahora,
+        ]);
+
+        $pendientes = ComunicacionDestinatario::query()
+            ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
+            ->whereNull('enterado_at')
+            ->whereHas('comunicacion', function ($comunicacion) {
+                $comunicacion->where('requiere_enterado', true);
+            })
+            ->count();
+
+        if ($this->quiereJson($request)) {
+            return response()->json([
+                'ok' => true,
+                'archivadas' => $archivadas,
+                'pendientes_enterado' => $pendientes,
+                'no_leidas' => $this->numeroNoLeidas($actor),
+            ]);
+        }
+
+        $mensaje = $archivadas === 1
+            ? 'Se quitó 1 comunicación de tu bandeja.'
+            : "Se quitaron {$archivadas} comunicaciones de tu bandeja.";
+
+        if ($pendientes > 0) {
+            $mensaje .= " Se conservaron {$pendientes} pendientes de enterado.";
+        }
+
+        return redirect()
+            ->route('comunicaciones.index')
+            ->with('success', $mensaje);
     }
 
     private function conversacionDirecta(
@@ -632,6 +734,7 @@ class ComunicacionController extends Controller
             ComunicacionDestinatario::query()
                 ->where('user_id', $actor->id)
                 ->whereIn('comunicacion_id', $entrantesIds)
+                ->whereNull('archivado_at')
                 ->whereNull('leido_at')
                 ->update([
                     'leido_at' => now(),
@@ -653,6 +756,19 @@ class ComunicacionController extends Controller
                         $subQuery
                             ->where('remitente_user_id', $otroUsuarioId)
                             ->where('destinatario_user_id', $actor->id);
+                    });
+            })
+            ->where(function ($query) use ($actor) {
+                $query
+                    ->where('remitente_user_id', $actor->id)
+                    ->orWhere(function ($entrante) use ($actor) {
+                        $entrante
+                            ->where('destinatario_user_id', $actor->id)
+                            ->whereHas('destinatarios', function ($destinatario) use ($actor) {
+                                $destinatario
+                                    ->where('user_id', $actor->id)
+                                    ->whereNull('archivado_at');
+                            });
                     });
             })
             ->with([
@@ -850,6 +966,7 @@ class ComunicacionController extends Controller
                 'user_id',
                 $actor->id
             )
+            ->whereNull('archivado_at')
             ->exists();
     }
 
@@ -1163,6 +1280,7 @@ class ComunicacionController extends Controller
     ): int {
         return ComunicacionDestinatario::query()
             ->where('user_id', $actor->id)
+            ->whereNull('archivado_at')
             ->whereNull('leido_at')
             ->count();
     }

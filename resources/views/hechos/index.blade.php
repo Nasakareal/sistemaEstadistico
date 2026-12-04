@@ -291,6 +291,14 @@
                                                         <span class="sr-only">Más acciones</span>
                                                     </button>
                                                     <div class="dropdown-menu dropdown-menu-right hechos-actions-menu">
+                                                        <a href="{{ route('hechos.show', $hecho->id) }}"
+                                                           class="dropdown-item hechos-action-item hechos-action-item--show">
+                                                            <i class="fa-regular fa-eye"></i>
+                                                            Ver detalle
+                                                        </a>
+
+                                                        <div class="dropdown-divider"></div>
+
                                                         @if($puedeMarcarRelevante)
                                                             @if($hecho->es_relevante)
                                                                 <form action="{{ route('hechos.desmarcarRelevante', $hecho->id) }}" method="POST">
@@ -525,6 +533,10 @@
 
         .hechos-action-item--star i {
             color: #fbbf24;
+        }
+
+        .hechos-action-item--show i {
+            color: #38bdf8;
         }
 
         .hechos-action-item--whatsapp i {

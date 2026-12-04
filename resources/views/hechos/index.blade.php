@@ -186,7 +186,11 @@
                                             : null;
                                     @endphp
 
-                                    <tr class="{{ $esIncompletoDelegaciones ? 'table-danger' : '' }}">
+                                    <tr class="hecho-row-link {{ $esIncompletoDelegaciones ? 'table-danger' : '' }}"
+                                        data-show-url="{{ route('hechos.show', $hecho->id) }}"
+                                        tabindex="0"
+                                        role="link"
+                                        aria-label="Ver detalle del hecho {{ $hecho->id }}">
                                         <td>{{ $hecho->id }}</td>
 
                                         <td>{{ trim($fechaMostrar . ' ' . $horaMostrar) }}</td>
@@ -234,10 +238,6 @@
                                         <td>{{ $hecho->creator ? $hecho->creator->name : 'Desconocido' }}</td>
 
                                         <td class="text-center">
-                                            <a href="{{ route('hechos.show', $hecho->id) }}" class="btn btn-info btn-sm">
-                                                <i class="fa-regular fa-eye"></i>
-                                            </a>
-
                                             @if($puedeEditarHecho)
                                                 <a href="{{ route('hechos.edit', $hecho->id) }}" class="btn btn-success btn-sm">
                                                     <i class="fa-solid fa-pencil"></i>
@@ -262,11 +262,6 @@
                                                 </a>
                                             @endif
 
-                                            <button type="button" class="btn btn-success btn-sm btn-compartir-hecho"
-                                                data-url="{{ route('hechos.compartir', $hecho->id) }}">
-                                                <i class="fa-brands fa-whatsapp"></i>
-                                            </button>
-
                                             @if($puedeVerTarjetaWhatsAppHecho)
                                                 <button type="button"
                                                     class="btn btn-outline-info btn-sm btn-preview-whatsapp-card"
@@ -284,8 +279,7 @@
                                                 </a>
                                             @endif
 
-                                            @if($puedeMarcarRelevante || $puedeEliminarHecho)
-                                                <div class="dropdown d-inline-block hechos-actions-dropdown">
+                                            <div class="dropdown d-inline-block hechos-actions-dropdown">
                                                     <button type="button"
                                                             class="btn btn-secondary btn-sm hechos-actions-menu-toggle"
                                                             data-toggle="dropdown"
@@ -317,11 +311,19 @@
                                                             @endif
                                                         @endif
 
-                                                        @if($puedeMarcarRelevante && $puedeEliminarHecho)
+                                                        @if($puedeMarcarRelevante)
                                                             <div class="dropdown-divider"></div>
                                                         @endif
 
+                                                        <button type="button"
+                                                                class="dropdown-item hechos-action-item hechos-action-item--whatsapp btn-compartir-hecho"
+                                                                data-url="{{ route('hechos.compartir', $hecho->id) }}">
+                                                            <i class="fa-brands fa-whatsapp"></i>
+                                                            Compartir por WhatsApp
+                                                        </button>
+
                                                         @if($puedeEliminarHecho)
+                                                            <div class="dropdown-divider"></div>
                                                             <form action="{{ route('hechos.destroy', $hecho->id) }}"
                                                                   method="POST"
                                                                   onsubmit="return confirm('¿Estás seguro de eliminar este hecho?');">
@@ -335,7 +337,6 @@
                                                         @endif
                                                     </div>
                                                 </div>
-                                            @endif
                                         </td>
                                     </tr>
                                 @endforeach
@@ -373,6 +374,15 @@
         #hechos.table-hover tbody tr:hover td,
         #hechos.table-hover tbody tr:hover th {
             color: #ffffff !important;
+        }
+
+        #hechos tbody .hecho-row-link {
+            cursor: pointer;
+        }
+
+        #hechos tbody .hecho-row-link:focus {
+            outline: 2px solid rgba(95, 244, 255, .8);
+            outline-offset: -2px;
         }
 
         #hechos.table-hover tbody tr:hover a,
@@ -517,6 +527,10 @@
             color: #fbbf24;
         }
 
+        .hechos-action-item--whatsapp i {
+            color: #25d366;
+        }
+
         .hechos-action-item--delete {
             color: #f87171;
         }
@@ -552,6 +566,27 @@
                 responsive: true,
                 lengthChange: false,
                 autoWidth: false
+            });
+
+            $(document).on('click', '#hechos tbody .hecho-row-link', function (event) {
+                if (event.target.closest('a, button, form, input, select, textarea, .dropdown-menu')) {
+                    return;
+                }
+
+                if (window.getSelection && window.getSelection().toString()) {
+                    return;
+                }
+
+                window.location.href = this.dataset.showUrl;
+            });
+
+            $(document).on('keydown', '#hechos tbody .hecho-row-link', function (event) {
+                if (event.target !== this || (event.key !== 'Enter' && event.key !== ' ')) {
+                    return;
+                }
+
+                event.preventDefault();
+                window.location.href = this.dataset.showUrl;
             });
 
             $(document).on('click', '.btn-compartir-hecho', async function () {

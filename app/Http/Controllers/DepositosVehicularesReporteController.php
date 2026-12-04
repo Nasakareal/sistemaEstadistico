@@ -119,25 +119,7 @@ class DepositosVehicularesReporteController extends Controller
                     ->orWhereRaw("UPPER(TRIM(COALESCE(v.corralon, ''))) NOT IN ('', 'N/A', 'NA', 'SIN ESPECIFICAR', 'NINGUNO', 'NO APLICA', 'NULL')");
             });
 
-        $fecha = $request->query('fecha_campo', 'ingreso') === 'egreso'
-            ? 'l.fecha_liberacion'
-            : $this->fechaIngreso();
-
-        if ($request->filled('desde')) {
-            $q->whereDate(DB::raw($fecha), '>=', $request->query('desde'));
-        }
-
-        if ($request->filled('hasta')) {
-            $q->whereDate(DB::raw($fecha), '<=', $request->query('hasta'));
-        }
-
-        if ($request->filled('hora_desde')) {
-            $q->whereRaw($this->horaIngreso() . ' >= ?', [$request->query('hora_desde')]);
-        }
-
-        if ($request->filled('hora_hasta')) {
-            $q->whereRaw($this->horaIngreso() . ' <= ?', [$request->query('hora_hasta')]);
-        }
+        $this->aplicarFiltrosFechaHora($q, $request);
 
         if ($request->filled('unidad_id')) {
             $q->whereRaw($this->unidad() . ' = ?', [(int) $request->query('unidad_id')]);
@@ -260,11 +242,50 @@ class DepositosVehicularesReporteController extends Controller
         return "COALESCE(DATE(h.fecha), DATE({$fechaActividad}), DATE(v.fecha_inventario_grua))";
     }
 
+    private function fechaHoraIngreso(): string
+    {
+        $fechaActividad = $this->columna('actividades', 'fecha') ? 'a.fecha' : 'a.created_at';
+        $horaActividad = $this->columna('actividades', 'hora')
+            ? 'COALESCE(TIME(a.hora), TIME(a.created_at))'
+            : 'TIME(a.created_at)';
+
+        return "COALESCE(TIMESTAMP(DATE(h.fecha), TIME(h.hora)), TIMESTAMP(DATE({$fechaActividad}), {$horaActividad}), v.fecha_inventario_grua)";
+    }
+
     private function horaIngreso(): string
     {
-        $horaActividad = $this->columna('actividades', 'hora') ? 'TIME(a.hora)' : 'TIME(a.created_at)';
+        return 'TIME(' . $this->fechaHoraIngreso() . ')';
+    }
 
-        return "COALESCE(TIME(h.hora), {$horaActividad})";
+    private function aplicarFiltrosFechaHora(Builder $q, Request $request): void
+    {
+        if ($request->query('fecha_campo', 'ingreso') === 'egreso') {
+            if ($request->filled('desde')) {
+                $q->whereDate('l.fecha_liberacion', '>=', $request->query('desde'));
+            }
+
+            if ($request->filled('hasta')) {
+                $q->whereDate('l.fecha_liberacion', '<=', $request->query('hasta'));
+            }
+
+            return;
+        }
+
+        $fechaHora = $this->fechaHoraIngreso();
+
+        if ($request->filled('desde')) {
+            $hora = $request->filled('hora_desde') ? $request->query('hora_desde') . ':00' : '00:00:00';
+            $q->whereRaw($fechaHora . ' >= ?', [$request->query('desde') . ' ' . $hora]);
+        } elseif ($request->filled('hora_desde')) {
+            $q->whereRaw($this->horaIngreso() . ' >= ?', [$request->query('hora_desde')]);
+        }
+
+        if ($request->filled('hasta')) {
+            $hora = $request->filled('hora_hasta') ? $request->query('hora_hasta') . ':00' : '23:59:59';
+            $q->whereRaw($fechaHora . ' <= ?', [$request->query('hasta') . ' ' . $hora]);
+        } elseif ($request->filled('hora_hasta')) {
+            $q->whereRaw($this->horaIngreso() . ' <= ?', [$request->query('hora_hasta')]);
+        }
     }
 
     private function unidad(): string

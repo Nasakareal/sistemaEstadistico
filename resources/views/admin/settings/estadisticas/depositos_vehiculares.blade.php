@@ -193,7 +193,7 @@
                         </div>
                     </div>
                 </form>
-                <p class="dv-note mb-0"><i class="fa-solid fa-circle-info"></i> La fecha de ingreso es una referencia obtenida del hecho, actividad o inventario; puede no coincidir con la recepción física en el depósito. Las horas filtran la hora registrada en el hecho o la actividad de origen.</p>
+                <p class="dv-note mb-0"><i class="fa-solid fa-circle-info"></i> La fecha de ingreso es una referencia obtenida del hecho, actividad o inventario; puede no coincidir con la recepción física en el depósito. Las horas marcan el inicio y el final exactos del periodo; las fechas intermedias se incluyen completas.</p>
             </div>
         </div>
     </div>

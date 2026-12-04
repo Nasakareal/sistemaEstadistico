@@ -276,6 +276,25 @@
                                         @endif
 
                                     </div>
+                                    @if($vehiculo->hecho_id || $vehiculo->actividad_id)
+                                        <div class="dv-origin-links">
+                                            @if($vehiculo->hecho_id)
+                                                @can('ver hechos')
+                                                    <a href="{{ route('hechos.show', $vehiculo->hecho_id) }}" target="_blank" rel="noopener" class="dv-origin-link dv-origin-link--hecho">
+                                                        <i class="fa-solid fa-arrow-up-right-from-square"></i>
+                                                        Ver hecho{{ $vehiculo->hecho_folio ? ' · ' . $vehiculo->hecho_folio : ' #' . $vehiculo->hecho_id }}
+                                                    </a>
+                                                @endcan
+                                            @endif
+                                            @if($vehiculo->actividad_id)
+                                                @can('ver actividades')
+                                                    <a href="{{ route('actividades.show', $vehiculo->actividad_id) }}" target="_blank" rel="noopener" class="dv-origin-link dv-origin-link--actividad">
+                                                        <i class="fa-solid fa-arrow-up-right-from-square"></i> Ver actividad #{{ $vehiculo->actividad_id }}
+                                                    </a>
+                                                @endcan
+                                            @endif
+                                        </div>
+                                    @endif
                                 </td>
                                 <td data-label="Depósito">
                                     <div class="dv-place"><i class="fa-solid fa-warehouse"></i><span>{{ $vehiculo->corralon ?: 'SIN ESPECIFICAR' }}</span></div>
@@ -378,6 +397,11 @@
     .dv-vehicle-icon { display:grid; place-items:center; flex:0 0 36px; height:36px; border-radius:10px; color:#99f6e4; background:rgba(20,184,166,.13); }
     .dv-tags { display:flex; flex-wrap:wrap; gap:6px; margin-top:10px; }
     .dv-tags span { padding:4px 7px; border:1px solid rgba(148,163,184,.17); border-radius:7px; color:#cbd5e1; background:rgba(148,163,184,.07); font-size:.71rem; }
+    .dv-origin-links { display:flex; flex-wrap:wrap; gap:7px; margin-top:10px; }
+    .dv-origin-link { display:inline-flex; align-items:center; gap:6px; padding:6px 9px; border:1px solid; border-radius:8px; font-size:.72rem; font-weight:800; transition:.18s ease; }
+    .dv-origin-link:hover { color:#fff; text-decoration:none; transform:translateY(-1px); }
+    .dv-origin-link--hecho { color:#7dd3fc; border-color:rgba(56,189,248,.28); background:rgba(14,165,233,.11); }
+    .dv-origin-link--actividad { color:#c4b5fd; border-color:rgba(167,139,250,.28); background:rgba(139,92,246,.11); }
     .dv-tags .dv-tag--retained { color:#fde68a; border-color:rgba(245,158,11,.24); background:rgba(245,158,11,.1); }
     .dv-details { margin-top:8px; color:#94a3b8; font-size:.75rem; }.dv-details summary{cursor:pointer;color:#5eead4}.dv-details p{margin:6px 0 0;line-height:1.45}
     .dv-reason { max-width:520px; color:#cbd5e1; line-height:1.55; }

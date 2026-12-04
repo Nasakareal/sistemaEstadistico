@@ -234,24 +234,6 @@
                                         <td>{{ $hecho->creator ? $hecho->creator->name : 'Desconocido' }}</td>
 
                                         <td class="text-center">
-                                            @if($puedeMarcarRelevante)
-                                                @if($hecho->es_relevante)
-                                                    <form action="{{ route('hechos.desmarcarRelevante', $hecho->id) }}" method="POST" style="display:inline-block;">
-                                                        @csrf
-                                                        <button type="submit" class="btn btn-outline-danger btn-sm">
-                                                            <i class="fa-solid fa-star-half-stroke"></i>
-                                                        </button>
-                                                    </form>
-                                                @else
-                                                    <form action="{{ route('hechos.marcarRelevante', $hecho->id) }}" method="POST" style="display:inline-block;">
-                                                        @csrf
-                                                        <button type="submit" class="btn btn-outline-warning btn-sm">
-                                                            <i class="fa-solid fa-star"></i>
-                                                        </button>
-                                                    </form>
-                                                @endif
-                                            @endif
-
                                             <a href="{{ route('hechos.show', $hecho->id) }}" class="btn btn-info btn-sm">
                                                 <i class="fa-regular fa-eye"></i>
                                             </a>
@@ -302,17 +284,57 @@
                                                 </a>
                                             @endif
 
-                                            @if($puedeEliminarHecho)
-                                                <form action="{{ route('hechos.destroy', $hecho->id) }}"
-                                                      method="POST"
-                                                      style="display:inline-block;"
-                                                      onsubmit="return confirm('¿Estás seguro de eliminar este hecho?');">
-                                                    @csrf
-                                                    @method('DELETE')
-                                                    <button type="submit" class="btn btn-danger btn-sm" title="Eliminar hecho">
-                                                        <i class="fa-solid fa-trash"></i>
+                                            @if($puedeMarcarRelevante || $puedeEliminarHecho)
+                                                <div class="dropdown d-inline-block hechos-actions-dropdown">
+                                                    <button type="button"
+                                                            class="btn btn-secondary btn-sm hechos-actions-menu-toggle"
+                                                            data-toggle="dropdown"
+                                                            data-boundary="viewport"
+                                                            aria-haspopup="true"
+                                                            aria-expanded="false"
+                                                            title="Más acciones">
+                                                        <i class="fa-solid fa-ellipsis-vertical"></i>
+                                                        <span class="sr-only">Más acciones</span>
                                                     </button>
-                                                </form>
+                                                    <div class="dropdown-menu dropdown-menu-right hechos-actions-menu">
+                                                        @if($puedeMarcarRelevante)
+                                                            @if($hecho->es_relevante)
+                                                                <form action="{{ route('hechos.desmarcarRelevante', $hecho->id) }}" method="POST">
+                                                                    @csrf
+                                                                    <button type="submit" class="dropdown-item hechos-action-item hechos-action-item--star">
+                                                                        <i class="fa-solid fa-star-half-stroke"></i>
+                                                                        Quitar de relevantes
+                                                                    </button>
+                                                                </form>
+                                                            @else
+                                                                <form action="{{ route('hechos.marcarRelevante', $hecho->id) }}" method="POST">
+                                                                    @csrf
+                                                                    <button type="submit" class="dropdown-item hechos-action-item hechos-action-item--star">
+                                                                        <i class="fa-solid fa-star"></i>
+                                                                        Marcar como relevante
+                                                                    </button>
+                                                                </form>
+                                                            @endif
+                                                        @endif
+
+                                                        @if($puedeMarcarRelevante && $puedeEliminarHecho)
+                                                            <div class="dropdown-divider"></div>
+                                                        @endif
+
+                                                        @if($puedeEliminarHecho)
+                                                            <form action="{{ route('hechos.destroy', $hecho->id) }}"
+                                                                  method="POST"
+                                                                  onsubmit="return confirm('¿Estás seguro de eliminar este hecho?');">
+                                                                @csrf
+                                                                @method('DELETE')
+                                                                <button type="submit" class="dropdown-item hechos-action-item hechos-action-item--delete">
+                                                                    <i class="fa-solid fa-trash"></i>
+                                                                    Eliminar hecho
+                                                                </button>
+                                                            </form>
+                                                        @endif
+                                                    </div>
+                                                </div>
                                             @endif
                                         </td>
                                     </tr>
@@ -452,6 +474,59 @@
             font-size: .78rem;
             line-height: 1.15;
             white-space: nowrap;
+        }
+
+        .hechos-actions-menu-toggle {
+            min-width: 32px;
+        }
+
+        .hechos-actions-menu {
+            min-width: 220px;
+            padding: .4rem;
+            border: 1px solid rgba(255, 255, 255, .14);
+            border-radius: 10px;
+            background: #1f2937;
+            box-shadow: 0 12px 28px rgba(0, 0, 0, .35);
+        }
+
+        .hechos-actions-menu form {
+            margin: 0;
+        }
+
+        .hechos-action-item {
+            display: flex;
+            align-items: center;
+            gap: .65rem;
+            width: 100%;
+            padding: .58rem .7rem;
+            border: 0;
+            border-radius: 7px;
+            color: #e5e7eb;
+            background: transparent;
+            font-weight: 700;
+            text-align: left;
+        }
+
+        .hechos-action-item:hover,
+        .hechos-action-item:focus {
+            color: #ffffff !important;
+            background: rgba(255, 255, 255, .09);
+        }
+
+        .hechos-action-item--star i {
+            color: #fbbf24;
+        }
+
+        .hechos-action-item--delete {
+            color: #f87171;
+        }
+
+        .hechos-action-item--delete i {
+            color: #ef4444;
+        }
+
+        .hechos-actions-menu .dropdown-divider {
+            border-top-color: rgba(255, 255, 255, .12);
         }
     </style>
 @stop

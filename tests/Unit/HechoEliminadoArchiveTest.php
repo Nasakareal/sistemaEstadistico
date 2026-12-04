@@ -89,6 +89,19 @@ class HechoEliminadoArchiveTest extends TestCase
         }
     }
 
+    public function test_listado_mueve_relevante_y_eliminar_al_menu_de_mas_acciones(): void
+    {
+        $index = $this->source('resources/views/hechos/index.blade.php');
+
+        $this->assertStringContainsString('hechos-actions-menu-toggle', $index);
+        $this->assertStringContainsString('fa-ellipsis-vertical', $index);
+        $this->assertStringContainsString('Marcar como relevante', $index);
+        $this->assertStringContainsString('Quitar de relevantes', $index);
+        $this->assertStringContainsString('hechos-action-item--delete', $index);
+        $this->assertStringNotContainsString('class="btn btn-danger btn-sm" title="Eliminar hecho"', $index);
+        $this->assertStringNotContainsString('class="btn btn-outline-warning btn-sm"', $index);
+    }
+
     private function source(string $path): string
     {
         $fullPath = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $path);

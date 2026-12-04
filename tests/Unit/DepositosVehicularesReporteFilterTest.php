@@ -37,7 +37,28 @@ class DepositosVehicularesReporteFilterTest extends TestCase
         $this->assertStringContainsString('actividad_vehiculo', $sql);
     }
 
+    public function test_detail_exposes_the_source_record_ids(): void
+    {
+        $controller = $this->controller();
+        $method = new ReflectionMethod($controller, 'detalle');
+        $method->setAccessible(true);
+        $sql = strtolower($method->invoke($controller, Request::create('/'))->toSql());
+
+        $this->assertStringContainsString('`h`.`id` as `hecho_id`', $sql);
+        $this->assertStringContainsString('`a`.`id` as `actividad_id`', $sql);
+    }
+
     private function baseQuery(array $filters)
+    {
+        $controller = $this->controller();
+
+        $method = new ReflectionMethod($controller, 'base');
+        $method->setAccessible(true);
+
+        return $method->invoke($controller, Request::create('/', 'GET', $filters));
+    }
+
+    private function controller(): DepositosVehicularesReporteController
     {
         $controller = new DepositosVehicularesReporteController();
         $columns = new ReflectionProperty($controller, 'columnas');
@@ -45,11 +66,12 @@ class DepositosVehicularesReporteFilterTest extends TestCase
         $columns->setValue($controller, [
             'actividades.fecha' => true,
             'actividades.hora' => true,
+            'actividades.unidad_org_id' => true,
+            'actividades.municipio' => true,
+            'actividades.ubicacion' => false,
+            'actividades.lugar' => true,
         ]);
 
-        $method = new ReflectionMethod($controller, 'base');
-        $method->setAccessible(true);
-
-        return $method->invoke($controller, Request::create('/', 'GET', $filters));
+        return $controller;
     }
 }

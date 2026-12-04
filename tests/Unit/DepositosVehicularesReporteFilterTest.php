@@ -25,8 +25,8 @@ class DepositosVehicularesReporteFilterTest extends TestCase
         ], $query->getBindings());
 
         $sql = strtolower($query->toSql());
-        $this->assertStringContainsString('timestamp(date(h.fecha), time(h.hora))', $sql);
-        $this->assertStringNotContainsString('time(h.hora) >=', $sql);
+        $this->assertStringContainsString('coalesce(h.created_at, a.created_at, v.fecha_inventario_grua)', $sql);
+        $this->assertStringNotContainsString('h.fecha', $sql);
     }
 
     public function test_report_joins_vehicles_from_hechos_and_actividades(): void

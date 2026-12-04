@@ -180,7 +180,7 @@ class DepositosVehicularesReporteController extends Controller
             'l.id as liberacion_id',
             'l.folio_anual as folio_liberacion',
             'l.fecha_liberacion as fecha_egreso',
-            DB::raw($this->fechaIngreso() . ' as fecha_ingreso'),
+            DB::raw($this->fechaHoraIngreso() . ' as fecha_ingreso'),
             DB::raw($this->unidad() . ' as unidad_id'),
             DB::raw($this->municipio() . ' as municipio'),
             DB::raw($this->ubicacion() . ' as ubicacion'),
@@ -235,21 +235,9 @@ class DepositosVehicularesReporteController extends Controller
             ->pluck('nombre', 'id');
     }
 
-    private function fechaIngreso(): string
-    {
-        $fechaActividad = $this->columna('actividades', 'fecha') ? 'a.fecha' : 'a.created_at';
-
-        return "COALESCE(DATE(h.fecha), DATE({$fechaActividad}), DATE(v.fecha_inventario_grua))";
-    }
-
     private function fechaHoraIngreso(): string
     {
-        $fechaActividad = $this->columna('actividades', 'fecha') ? 'a.fecha' : 'a.created_at';
-        $horaActividad = $this->columna('actividades', 'hora')
-            ? 'COALESCE(TIME(a.hora), TIME(a.created_at))'
-            : 'TIME(a.created_at)';
-
-        return "COALESCE(TIMESTAMP(DATE(h.fecha), TIME(h.hora)), TIMESTAMP(DATE({$fechaActividad}), {$horaActividad}), v.fecha_inventario_grua)";
+        return 'COALESCE(h.created_at, a.created_at, v.fecha_inventario_grua)';
     }
 
     private function horaIngreso(): string
@@ -351,7 +339,7 @@ class DepositosVehicularesReporteController extends Controller
         $sheet->setCellValue('A3', 'Total de registros');
         $sheet->setCellValue('B3', $this->base($request)->count());
         $sheet->fromArray([
-            'Núm.', 'F. ingreso (referencia)', 'Tipo de vehículo', 'Marca', 'Línea', 'Modelo',
+            'Núm.', 'F. creación del registro', 'Tipo de vehículo', 'Marca', 'Línea', 'Modelo',
             'Placas', 'Serie', 'Ubicación', 'Corralón', 'F. egreso', 'Unidad ID', 'Origen', 'Estado',
         ], null, 'A5');
 
@@ -405,7 +393,7 @@ class DepositosVehicularesReporteController extends Controller
         $sheet->getStyle('A5:N5')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0F766E');
         $sheet->getStyle("A5:N{$ultima}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setWrapText(true);
         if ($ultima >= 6) {
-            $sheet->getStyle("B6:B{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+            $sheet->getStyle("B6:B{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy hh:mm');
             $sheet->getStyle("K6:K{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
         }
 

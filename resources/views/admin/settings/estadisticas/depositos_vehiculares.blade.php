@@ -92,7 +92,7 @@
                         <div class="col-lg-2 col-md-6 mb-3">
                             <label for="fecha_campo">Filtrar fechas de</label>
                             <select id="fecha_campo" name="fecha_campo" class="form-control">
-                                <option value="ingreso" @selected(request('fecha_campo', 'ingreso') === 'ingreso')>Ingreso (referencia)</option>
+                                <option value="ingreso" @selected(request('fecha_campo', 'ingreso') === 'ingreso')>Creación del hecho/actividad</option>
                                 <option value="egreso" @selected(request('fecha_campo') === 'egreso')>Egreso</option>
                             </select>
                         </div>
@@ -193,7 +193,7 @@
                         </div>
                     </div>
                 </form>
-                <p class="dv-note mb-0"><i class="fa-solid fa-circle-info"></i> La fecha de ingreso es una referencia obtenida del hecho, actividad o inventario; puede no coincidir con la recepción física en el depósito. Las horas marcan el inicio y el final exactos del periodo; las fechas intermedias se incluyen completas.</p>
+                <p class="dv-note mb-0"><i class="fa-solid fa-circle-info"></i> El periodo se calcula con la fecha y hora de creación del hecho o actividad; si el vehículo no tiene ninguno, se usa la fecha de inventario de grúa. Las fechas intermedias se incluyen completas.</p>
             </div>
         </div>
     </div>
@@ -228,7 +228,7 @@
                 <table class="table dv-table mb-0">
                     <thead>
                         <tr>
-                            <th class="dv-date-col">Ingreso (referencia)</th>
+                            <th class="dv-date-col">Creación del registro</th>
                             <th>Vehículo</th>
                             <th>Ubicación y origen</th>
                             <th>Depósito / corralón</th>
@@ -242,7 +242,7 @@
                                 <td data-label="Ingreso">
                                     <div class="dv-date">
                                         <i class="fa-regular fa-calendar"></i>
-                                        <strong>{{ $vehiculo->fecha_ingreso ? \Carbon\Carbon::parse($vehiculo->fecha_ingreso)->format('d/m/Y') : 'Sin fecha' }}</strong>
+                                        <strong>{{ $vehiculo->fecha_ingreso ? \Carbon\Carbon::parse($vehiculo->fecha_ingreso)->format('d/m/Y H:i') : 'Sin fecha' }}</strong>
                                     </div>
                                     <span class="dv-folio">Registro #{{ $vehiculo->vehiculo_id }}</span>
                                 </td>

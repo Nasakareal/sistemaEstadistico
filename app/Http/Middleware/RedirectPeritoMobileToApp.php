@@ -35,7 +35,7 @@ class RedirectPeritoMobileToApp
 
     private function isEligibleRequest(Request $request): bool
     {
-        if (!config('mobile_app.force_perito_siniestros', true)) {
+        if (!config('mobile_app.force_perito_siniestros', false)) {
             return false;
         }
 

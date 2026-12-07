@@ -11,7 +11,7 @@ return [
     | grupo de middleware web y, por lo tanto, no se ve afectada.
     |
     */
-    'force_perito_siniestros' => env('MOBILE_APP_FORCE_PERITO_SINIESTROS', true),
+    'force_perito_siniestros' => env('MOBILE_APP_FORCE_PERITO_SINIESTROS', false),
 
     'scheme' => env('MOBILE_APP_SCHEME', 'seguridadvial'),
 

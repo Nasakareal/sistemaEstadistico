@@ -2,6 +2,7 @@
     'use strict';
 
     const COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'];
+    const DEPOSIT_COLUMN_LETTERS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'];
 
     function escapeHtml(value) {
         return String(value ?? '')
@@ -18,17 +19,17 @@
         return number.toLocaleString('es-MX', { maximumFractionDigits: 2 });
     }
 
-    function tableShell(rows) {
+    function tableShell(rows, columns = COLUMN_LETTERS) {
         return `
             <table class="sv-excel-table" aria-label="Hoja TOTAL">
                 <colgroup>
                     <col class="row-number">
-                    ${COLUMN_LETTERS.map(letter => `<col class="col-${letter.toLowerCase()}">`).join('')}
+                    ${columns.map(letter => `<col class="col-${letter.toLowerCase()}">`).join('')}
                 </colgroup>
                 <thead>
                     <tr>
                         <th class="sv-excel-corner"></th>
-                        ${COLUMN_LETTERS.map(letter => `<th scope="col">${letter}</th>`).join('')}
+                        ${columns.map(letter => `<th scope="col">${letter}</th>`).join('')}
                     </tr>
                 </thead>
                 <tbody>${rows}</tbody>
@@ -175,7 +176,7 @@
             ].filter(Boolean).join('; ');
             const conduct = [vehicle.origen, vehicle.conducta].filter(Boolean).join('; ');
 
-            body += `<tr class="${index % 2 === 1 ? 'sv-excel-band' : ''}">${rowNumber(row)}`;
+            body += `<tr class="sv-excel-deposit-row ${index % 2 === 1 ? 'sv-excel-band' : ''}">${rowNumber(row)}`;
             body += cell(index + 1, row, 'A', 'sv-excel-number sv-excel-bold');
             body += cell(formatDate(vehicle.fecha_ingreso, true), row, 'B');
             body += cell(vehicle.folio_app || '', row, 'C');
@@ -199,7 +200,7 @@
         body += cell(data.truncated ? `Vista limitada a ${data.limit} registros. La descarga incluye el resultado completo.` : 'REGISTROS FILTRADOS', row, 'D', '', 'colspan="10"');
         body += '</tr>';
 
-        return tableShell(body);
+        return tableShell(body, DEPOSIT_COLUMN_LETTERS);
     }
 
     function subheader(row, leftTitle, rightTitle = '') {

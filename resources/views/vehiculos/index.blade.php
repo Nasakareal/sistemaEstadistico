@@ -60,6 +60,12 @@
                                                 {{ $vehiculo->fotos ? 'Ver/Editar Foto' : 'Subir Foto' }}
                                             </a>
 
+                                            <a href="{{ route('vehiculos.inventario_grua', ['hecho' => $hecho->id, 'vehiculo' => $vehiculo->id]) }}"
+                                               class="btn {{ $vehiculo->numero_inventario_grua || $vehiculo->foto_inventario_grua ? 'btn-warning' : 'btn-outline-warning' }} btn-sm">
+                                                <i class="fa-solid fa-box-archive"></i>
+                                                {{ $vehiculo->numero_inventario_grua || $vehiculo->foto_inventario_grua ? 'Ver/Editar Inventario' : 'Subir Inventario' }}
+                                            </a>
+
                                             @if($eliminarGruaBloqueado)
                                                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled title="Solicita autorización de un Administrador">
                                                     <i class="fa-solid fa-lock"></i> Bloqueado

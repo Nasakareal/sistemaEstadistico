@@ -696,6 +696,9 @@ Route::prefix('hechos')->middleware('can:ver hechos')->group(function () {
         Route::get('/{vehiculo}/foto',[VehiculosController::class,'foto'])->middleware('can:editar vehiculos')->name('vehiculos.foto');
         Route::post('/{vehiculo}/foto',[VehiculosController::class,'fotoUpdate'])->middleware('can:editar vehiculos')->name('vehiculos.foto.update');
         Route::delete('/{vehiculo}/foto',[VehiculosController::class,'fotoDestroy'])->middleware('can:editar vehiculos')->name('vehiculos.foto.destroy');
+        Route::get('/{vehiculo}/inventario-grua',[VehiculosController::class,'inventarioGrua'])->middleware('can:editar vehiculos')->name('vehiculos.inventario_grua');
+        Route::post('/{vehiculo}/inventario-grua',[VehiculosController::class,'inventarioGruaUpdate'])->middleware('can:editar vehiculos')->name('vehiculos.inventario_grua.update');
+        Route::delete('/{vehiculo}/inventario-grua',[VehiculosController::class,'inventarioGruaDestroy'])->middleware('can:editar vehiculos')->name('vehiculos.inventario_grua.destroy');
     });
 
     Route::prefix('/{hecho}/lesionados')->middleware('can:ver lesionados')->group(function () {

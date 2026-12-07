@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Auth;
 use App\Support\GruaEditGuard;
 use App\Support\HechoAccess;
 use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 
 class VehiculosController extends Controller
 {
@@ -709,7 +710,9 @@ class VehiculosController extends Controller
         }
 
         DB::transaction(function () use ($hecho, $vehiculo) {
-            app(HechoFotoStorage::class)->delete($vehiculo->fotos);
+            $fotoStorage = app(HechoFotoStorage::class);
+            $fotoStorage->delete($vehiculo->fotos);
+            $fotoStorage->delete($vehiculo->foto_inventario_grua);
 
             foreach ($vehiculo->conductores as $conductor) {
                 $vehiculo->conductores()->detach($conductor->id);
@@ -821,5 +824,99 @@ class VehiculosController extends Controller
         return redirect()
             ->route('vehiculos.foto', ['hecho' => $hecho->id, 'vehiculo' => $vehiculo->id])
             ->with('success', 'Foto eliminada correctamente.');
+    }
+
+    public function inventarioGrua(Hechos $hecho, Vehiculo $vehiculo)
+    {
+        $this->validarVehiculoDelHecho($hecho, $vehiculo);
+
+        return view('vehiculos.inventario_grua', compact('hecho', 'vehiculo'));
+    }
+
+    public function inventarioGruaUpdate(Request $request, Hechos $hecho, Vehiculo $vehiculo)
+    {
+        $this->validarVehiculoDelHecho($hecho, $vehiculo);
+
+        $validated = $request->validate(
+            [
+                'numero_inventario_grua' => 'required|string|max:100',
+                'foto_inventario_grua' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:4096',
+            ],
+            [
+                'numero_inventario_grua.required' => 'Debes capturar el número de inventario.',
+                'foto_inventario_grua.image' => 'La foto del inventario debe ser una imagen válida.',
+            ]
+        );
+
+        $fotoStorage = app(HechoFotoStorage::class);
+        $fotoAnterior = $vehiculo->foto_inventario_grua;
+        $fotoNueva = null;
+
+        if ($request->hasFile('foto_inventario_grua')) {
+            $fotoNueva = $fotoStorage->putUploadedFile(
+                $request->file('foto_inventario_grua'),
+                $hecho,
+                'inventario_grua',
+                $vehiculo
+            );
+        }
+
+        try {
+            DB::transaction(function () use ($validated, $vehiculo, $fotoNueva) {
+                $data = [
+                    'numero_inventario_grua' => Str::upper(Str::ascii(trim($validated['numero_inventario_grua']))),
+                    'fecha_inventario_grua' => now(),
+                ];
+
+                if ($fotoNueva !== null) {
+                    $data['foto_inventario_grua'] = $fotoNueva;
+                }
+
+                $vehiculo->update($data);
+            });
+        } catch (\Throwable $e) {
+            if ($fotoNueva !== null) {
+                $fotoStorage->delete($fotoNueva);
+            }
+
+            throw $e;
+        }
+
+        if ($fotoNueva !== null && $fotoAnterior && $fotoAnterior !== $fotoNueva) {
+            $fotoStorage->delete($fotoAnterior);
+        }
+
+        return redirect()
+            ->route('vehiculos.inventario_grua', ['hecho' => $hecho->id, 'vehiculo' => $vehiculo->id])
+            ->with('success', 'Inventario de grúa guardado correctamente.');
+    }
+
+    public function inventarioGruaDestroy(Hechos $hecho, Vehiculo $vehiculo)
+    {
+        $this->validarVehiculoDelHecho($hecho, $vehiculo);
+
+        $fotoStorage = app(HechoFotoStorage::class);
+        $fotoAnterior = $vehiculo->foto_inventario_grua;
+
+        DB::transaction(function () use ($vehiculo) {
+            $vehiculo->update([
+                'numero_inventario_grua' => null,
+                'foto_inventario_grua' => null,
+                'fecha_inventario_grua' => null,
+            ]);
+        });
+
+        $fotoStorage->delete($fotoAnterior);
+
+        return redirect()
+            ->route('vehiculos.inventario_grua', ['hecho' => $hecho->id, 'vehiculo' => $vehiculo->id])
+            ->with('success', 'Inventario eliminado correctamente.');
+    }
+
+    private function validarVehiculoDelHecho(Hechos $hecho, Vehiculo $vehiculo): void
+    {
+        if (!$hecho->vehiculos()->where('vehiculos.id', $vehiculo->id)->exists()) {
+            abort(404, 'El vehículo no pertenece a este hecho.');
+        }
     }
 }

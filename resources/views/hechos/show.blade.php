@@ -688,6 +688,13 @@
                                                             <i class="fa-solid fa-warehouse"></i> NO RESGUARDADO
                                                         </span>
                                                     @endif
+
+                                                    @if($vehiculo->numero_inventario_grua || $vehiculo->foto_inventario_grua)
+                                                        <span class="badge badge-info" style="padding:.45rem .65rem; font-size:.85rem;">
+                                                            <i class="fa-solid fa-box-archive"></i>
+                                                            INVENTARIO: {{ $vehiculo->numero_inventario_grua ?: 'CON FOTO' }}
+                                                        </span>
+                                                    @endif
                                                 </div>
 
                                                 <div class="sv-veh-meta">
@@ -702,6 +709,14 @@
                                                         </span>
                                                     </div>
                                                 </div>
+
+                                                @can('editar vehiculos')
+                                                    <a href="{{ route('vehiculos.inventario_grua', ['hecho' => $hecho->id, 'vehiculo' => $vehiculo->id]) }}"
+                                                       class="btn btn-outline-warning btn-block mt-2">
+                                                        <i class="fa-solid fa-box-archive"></i>
+                                                        {{ $vehiculo->numero_inventario_grua || $vehiculo->foto_inventario_grua ? 'Ver / editar inventario' : 'Subir inventario' }}
+                                                    </a>
+                                                @endcan
 
                                                 @if ($estaResguardado)
                                                     <a href="{{ route('liberacion.publica', $vehiculo->id) }}"

@@ -473,6 +473,13 @@ return [
                             'can'     => 'menu-estadisticas-siniestros',
                         ],
                         [
+                            'text'    => 'Depósitos Vehiculares',
+                            'icon'    => 'fa-solid fa-warehouse',
+                            'classes' => 'text-success',
+                            'url'     => 'estadisticas-globales/depositos-vehiculares?seccion=siniestros',
+                            'can'     => 'menu-estadisticas-siniestros',
+                        ],
+                        [
                             'text'    => 'Resumen Ejecutivo',
                             'route'   => 'resumen_ejecutivo.index',
                             'icon'    => 'fa-solid fa-chart-line',
@@ -549,6 +556,13 @@ return [
                             'url'     => 'estadisticas-aseguramientos?unidad_slug=vialidades-urbanas',
                             'can'     => 'menu-estadisticas-actividades-vialidades',
                         ],
+                        [
+                            'text'    => 'Depósitos Vehiculares',
+                            'icon'    => 'fa-solid fa-warehouse',
+                            'classes' => 'text-success',
+                            'url'     => 'estadisticas-globales/depositos-vehiculares?seccion=vialidades-urbanas',
+                            'can'     => 'menu-estadisticas-actividades-vialidades',
+                        ],
                     ],
                 ],
 
@@ -575,6 +589,13 @@ return [
                             'icon'    => 'fa-solid fa-boxes-stacked',
                             'classes' => 'text-info',
                             'url'     => 'estadisticas-aseguramientos?unidad_slug=delegaciones',
+                            'can'     => 'menu-estadisticas-delegaciones',
+                        ],
+                        [
+                            'text'    => 'Depósitos Vehiculares',
+                            'icon'    => 'fa-solid fa-warehouse',
+                            'classes' => 'text-success',
+                            'url'     => 'estadisticas-globales/depositos-vehiculares?seccion=delegaciones',
                             'can'     => 'menu-estadisticas-delegaciones',
                         ],
                         [

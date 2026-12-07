@@ -4,6 +4,9 @@ namespace Tests\Unit;
 
 use App\Http\Middleware\AddSecurityHeaders;
 use App\Http\Middleware\BlockSuspiciousRequests;
+use App\Http\Middleware\LogSecurityEvents;
+use App\Models\SecurityEvent;
+use App\Services\SecurityEventRecorder;
 use Illuminate\Http\Request;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Support\Facades\RateLimiter;
@@ -11,6 +14,35 @@ use Tests\TestCase;
 
 class SecurityHardeningTest extends TestCase
 {
+    public function test_failed_api_login_is_not_recorded_twice_as_authentication_required(): void
+    {
+        $recorder = \Mockery::mock(SecurityEventRecorder::class);
+        $recorder->shouldNotReceive('record');
+
+        $middleware = new LogSecurityEvents($recorder);
+        $request = Request::create('/api/login', 'POST', [
+            'email' => 'usuario@example.com',
+            'password' => 'incorrecta',
+        ]);
+
+        $response = $middleware->handle(
+            $request,
+            fn () => response()->json(['message' => 'Credenciales inválidas'], 401)
+        );
+
+        $this->assertSame(401, $response->getStatusCode());
+    }
+
+    public function test_api_login_is_described_as_an_authentication_attempt(): void
+    {
+        $event = new SecurityEvent([
+            'method' => 'POST',
+            'path' => '/api/login',
+        ]);
+
+        $this->assertSame('Intento de autenticación.', $event->intentLabel());
+    }
+
     public function test_authenticated_api_has_a_separate_capacity_from_guests(): void
     {
         $limiter = RateLimiter::limiter('api');

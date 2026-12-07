@@ -35,6 +35,8 @@ class DepositosVehicularesReporteFilterTest extends TestCase
 
         $this->assertStringContainsString('hecho_vehiculo', $sql);
         $this->assertStringContainsString('actividad_vehiculo', $sql);
+        $this->assertStringContainsString('conduce_legalidad_capturas', $sql);
+        $this->assertStringContainsString('case when cl_origen.id is not null', $sql);
     }
 
     public function test_detail_exposes_the_source_record_ids(): void
@@ -46,16 +48,55 @@ class DepositosVehicularesReporteFilterTest extends TestCase
 
         $this->assertStringContainsString('`h`.`id` as `hecho_id`', $sql);
         $this->assertStringContainsString('`a`.`id` as `actividad_id`', $sql);
+        $this->assertStringContainsString('`clc`.`id` as `conduce_captura_id`', $sql);
+        $this->assertStringNotContainsString('`h`.`folio_c5i` as `hecho_folio`', $sql);
     }
 
-    private function baseQuery(array $filters)
+    public function test_users_are_limited_to_their_own_unit(): void
+    {
+        $query = $this->baseQuery([], $this->actor(2));
+
+        $this->assertSame([2], $query->getBindings());
+        $this->assertStringContainsString(
+            'coalesce(h.unidad_org_id, clc.unidad_id, a.unidad_org_id) = ?',
+            strtolower($query->toSql())
+        );
+    }
+
+    public function test_unit_three_and_superadmin_can_see_all_units(): void
+    {
+        $this->assertSame([], $this->baseQuery([], $this->actor(3))->getBindings());
+        $this->assertSame([], $this->baseQuery([], $this->actor(2, true))->getBindings());
+    }
+
+    private function baseQuery(array $filters, $actor = null)
     {
         $controller = $this->controller();
 
         $method = new ReflectionMethod($controller, 'base');
         $method->setAccessible(true);
 
-        return $method->invoke($controller, Request::create('/', 'GET', $filters));
+        $request = Request::create('/', 'GET', $filters);
+        if ($actor !== null) {
+            $request->setUserResolver(fn () => $actor);
+        }
+
+        return $method->invoke($controller, $request);
+    }
+
+    private function actor(int $unidadId, bool $superadmin = false)
+    {
+        return new class($unidadId, $superadmin)
+        {
+            public function __construct(public int $unidad_id, private bool $superadmin)
+            {
+            }
+
+            public function hasRole(string $role): bool
+            {
+                return $role === 'Superadmin' && $this->superadmin;
+            }
+        };
     }
 
     private function controller(): DepositosVehicularesReporteController

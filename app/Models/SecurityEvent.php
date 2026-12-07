@@ -105,6 +105,10 @@ class SecurityEvent extends Model
             return 'Actualizar la sesión, el perfil y los permisos de la aplicación.';
         }
 
+        if ($method === 'POST' && $path === '/api/login') {
+            return 'Intento de autenticación.';
+        }
+
         if ($method === 'GET' && preg_match('#^/api/comunicaciones/conversacion/(\\d+)$#', $path, $matches)) {
             return 'Consultar o actualizar la conversación con el usuario #' . $matches[1] . '.';
         }

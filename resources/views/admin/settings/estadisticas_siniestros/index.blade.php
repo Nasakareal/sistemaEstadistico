@@ -159,6 +159,21 @@
             </div>
         </div>
 
+        <div class="col-md-3 col-sm-6 col-12">
+            <div class="sv-card">
+                <div class="sv-card__icon bg-teal">
+                    <i class="fa-solid fa-warehouse"></i>
+                </div>
+                <div class="sv-card__body">
+                    <div class="sv-card__title">Depósitos Vehiculares</div>
+                    <div class="sv-card__desc">Consulta remolques, ingresos, liberaciones y descarga el concentrado en Excel.</div>
+                    <a href="{{ route('estadisticas_globales.depositos_vehiculares.index', ['seccion' => 'siniestros']) }}" class="btn sv-btn">
+                        <i class="fas fa-arrow-right"></i> Acceder
+                    </a>
+                </div>
+            </div>
+        </div>
+
     </div>
 @stop
 

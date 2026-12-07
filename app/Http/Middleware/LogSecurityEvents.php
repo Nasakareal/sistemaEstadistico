@@ -181,6 +181,12 @@ class LogSecurityEvents
             return true;
         }
 
+        // El evento Failed del guard ya registra login_failed con la identidad
+        // enmascarada. No dupliquemos la misma solicitud como un 401 genérico.
+        if ($method === 'POST' && $status === 401 && $path === '/api/login') {
+            return true;
+        }
+
         if ($method === 'GET' && $status === 403) {
             return in_array($path, [
                 '/api/agente-upec-home/filtros',
@@ -250,6 +256,10 @@ class LogSecurityEvents
 
         if ($method === 'GET' && $path === '/api/me') {
             return 'Actualizar la sesión, el perfil y los permisos de la aplicación.';
+        }
+
+        if ($method === 'POST' && $path === '/api/login') {
+            return 'Intento de autenticación.';
         }
 
         if ($method === 'GET' && preg_match('#^/api/comunicaciones/conversacion/(\\d+)$#', $path, $matches)) {

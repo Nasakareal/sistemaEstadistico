@@ -199,6 +199,17 @@
 .sv-excel-table col.col-h { width: 155px; }
 .sv-excel-table col.col-i { width: 205px; }
 
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table { width: 1800px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-a { width: 65px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-b { width: 175px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-c { width: 230px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-d { width: 330px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-e { width: 330px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-f { width: 260px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-g { width: 240px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-h { width: 155px; }
+.sv-excel-view[data-excel-mode="depositos"] .sv-excel-table col.col-i { width: 245px; }
+
 .sv-excel-table th,
 .sv-excel-table td {
     box-sizing: border-box;

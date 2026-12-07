@@ -10,17 +10,13 @@
             <p>Consulta los registros de depósito y liberación, aplica filtros y exporta el resultado a Excel.</p>
         </div>
         <div class="dv-hero__actions">
-            @can('ver estadisticas globales')
-                <a href="{{ route('estadisticas_globales.index') }}" class="btn dv-btn dv-btn--ghost">
-                    <i class="fa-solid fa-chart-line"></i> Estadísticas globales
-                </a>
-            @endcan
-            @if(auth()->user()->hasRole('Superadmin') && auth()->user()->can('ver estadisticas'))
-                <a href="{{ route('estadisticas.index') }}" class="btn dv-btn dv-btn--ghost">
-                    <i class="fa-solid fa-arrow-left"></i> Estadísticas generales
-                </a>
-            @endif
-            <a href="{{ route('reportes.depositos_vehiculares.excel', request()->except('page')) }}" class="btn dv-btn dv-btn--excel">
+            <a href="{{ route($rutas['volver']) }}" class="btn dv-btn dv-btn--ghost">
+                <i class="fa-solid fa-arrow-left"></i> Volver a estadísticas
+            </a>
+            <button id="btn_vista_excel" type="button" class="btn dv-btn dv-btn--ghost" aria-pressed="false">
+                <i class="fa-solid fa-table-cells"></i> Vista Excel
+            </button>
+            <a href="{{ route($rutas['excel'], request()->except('page')) }}" class="btn dv-btn dv-btn--excel">
                 <i class="fa-solid fa-file-excel"></i> Descargar Excel
             </a>
         </div>
@@ -28,6 +24,9 @@
 @stop
 
 @section('content')
+    @include('partials.estadisticas_excel_view', ['excelMode' => 'depositos'])
+
+    <div id="dv_dashboard_view">
     @if($errors->any())
         <div class="alert alert-danger">
             <strong>Revisa los filtros:</strong> {{ $errors->first() }}
@@ -80,7 +79,10 @@
         </div>
         <div id="dvFilters" class="collapse d-lg-block">
             <div class="card-body">
-                <form method="GET" action="{{ route('reportes.depositos_vehiculares.index') }}">
+                <form id="dv_filters_form" method="GET" action="{{ route($rutas['index']) }}">
+                    @if(request('seccion'))
+                        <input type="hidden" name="seccion" value="{{ request('seccion') }}">
+                    @endif
                     <div class="row">
                         <div class="col-lg-4 col-md-6 mb-3">
                             <label for="q">Búsqueda general</label>
@@ -125,7 +127,9 @@
                         <div class="col-lg-3 col-md-6 mb-3">
                             <label for="unidad_id">Unidad</label>
                             <select id="unidad_id" name="unidad_id" class="form-control">
-                                <option value="">Todas las unidades</option>
+                                @if(count($opciones['unidades'] ?? []) > 1 || (int) optional(request()->user())->unidad_id === 3 || optional(request()->user())->hasRole('Superadmin'))
+                                    <option value="">Todas las unidades</option>
+                                @endif
                                 @foreach($opciones['unidades'] ?? [] as $unidadId => $nombre)
                                     <option value="{{ $unidadId }}" @selected((string) request('unidad_id') === (string) $unidadId)>
                                         {{ $nombre }}
@@ -138,6 +142,7 @@
                             <label for="origen">Origen del registro</label>
                             <select id="origen" name="origen" class="form-control">
                                 <option value="">Todos los orígenes</option>
+                                <option value="CONDUCE CON LEGALIDAD" @selected(request('origen') === 'CONDUCE CON LEGALIDAD')>Conduce con Legalidad</option>
                                 <option value="SINIESTROS" @selected(request('origen') === 'SINIESTROS')>Siniestros</option>
                                 <option value="ACTIVIDADES" @selected(request('origen') === 'ACTIVIDADES')>Actividades</option>
                                 <option value="OTROS" @selected(request('origen') === 'OTROS')>Otros / sin clasificar</option>
@@ -189,7 +194,7 @@
                         </div>
                         <div class="col-lg-3 d-flex align-items-end mb-3 dv-filter-actions">
                             <button class="btn dv-btn dv-btn--primary flex-fill" type="submit"><i class="fa-solid fa-filter"></i> Aplicar filtros</button>
-                            <a class="btn dv-btn dv-btn--clear" href="{{ route('reportes.depositos_vehiculares.index') }}" title="Limpiar filtros" aria-label="Limpiar filtros"><i class="fa-solid fa-rotate-left"></i></a>
+                            <a class="btn dv-btn dv-btn--clear" href="{{ route($rutas['index'], request()->only('seccion')) }}" title="Limpiar filtros" aria-label="Limpiar filtros"><i class="fa-solid fa-rotate-left"></i></a>
                         </div>
                     </div>
                 </form>
@@ -205,7 +210,7 @@
                 <h3 class="card-title">{{ number_format($vehiculos->total()) }} registros encontrados</h3>
             </div>
             <div class="dv-results__tools">
-                <form method="GET" action="{{ route('reportes.depositos_vehiculares.index') }}" class="d-flex align-items-center">
+                <form method="GET" action="{{ route($rutas['index']) }}" class="d-flex align-items-center">
                     @foreach(request()->except(['page', 'per_page']) as $key => $value)
                         @if(is_scalar($value))
                             <input type="hidden" name="{{ $key }}" value="{{ $value }}">
@@ -218,7 +223,7 @@
                         @endforeach
                     </select>
                 </form>
-                <a href="{{ route('reportes.depositos_vehiculares.excel', request()->except('page')) }}" class="btn dv-btn dv-btn--excel dv-btn--small">
+                <a href="{{ route($rutas['excel'], request()->except('page')) }}" class="btn dv-btn dv-btn--excel dv-btn--small">
                     <i class="fa-solid fa-download"></i> Excel filtrado
                 </a>
             </div>
@@ -244,7 +249,9 @@
                                         <i class="fa-regular fa-calendar"></i>
                                         <strong>{{ $vehiculo->fecha_ingreso ? \Carbon\Carbon::parse($vehiculo->fecha_ingreso)->format('d/m/Y H:i') : 'Sin fecha' }}</strong>
                                     </div>
-                                    <span class="dv-folio">Registro #{{ $vehiculo->vehiculo_id }}</span>
+                                    <span class="dv-folio">
+                                        {{ $vehiculo->es_conduce ? 'Ticket ' : 'ID sistema ' }}{{ $vehiculo->folio_app }}
+                                    </span>
                                 </td>
                                 <td data-label="Vehículo">
                                     <div class="dv-vehicle-head">
@@ -276,13 +283,19 @@
                                         @endif
 
                                     </div>
+                                    @if($vehiculo->es_conduce && ($vehiculo->conduce_infraccion || $vehiculo->conduce_articulo || $vehiculo->conduce_fundamento))
+                                        <div class="dv-subline mt-2">
+                                            <strong>Fundamento:</strong>
+                                            {{ collect([$vehiculo->conduce_infraccion, $vehiculo->conduce_articulo, $vehiculo->conduce_fundamento])->filter()->implode(' · ') }}
+                                        </div>
+                                    @endif
                                     @if($vehiculo->hecho_id || $vehiculo->actividad_id)
                                         <div class="dv-origin-links">
                                             @if($vehiculo->hecho_id)
                                                 @can('ver hechos')
                                                     <a href="{{ route('hechos.show', $vehiculo->hecho_id) }}" target="_blank" rel="noopener" class="dv-origin-link dv-origin-link--hecho">
                                                         <i class="fa-solid fa-arrow-up-right-from-square"></i>
-                                                        Ver hecho{{ $vehiculo->hecho_folio ? ' · ' . $vehiculo->hecho_folio : ' #' . $vehiculo->hecho_id }}
+                                                        Ver siniestro #{{ $vehiculo->hecho_id }}
                                                     </a>
                                                 @endcan
                                             @endif
@@ -321,7 +334,7 @@
                                         <i class="fa-solid fa-filter-circle-xmark"></i>
                                         <h4>Sin resultados</h4>
                                         <p>No hay registros de depósitos vehiculares que coincidan con los filtros.</p>
-                                        <a href="{{ route('reportes.depositos_vehiculares.index') }}" class="btn dv-btn dv-btn--primary">Limpiar filtros</a>
+                                        <a href="{{ route($rutas['index'], request()->only('seccion')) }}" class="btn dv-btn dv-btn--primary">Limpiar filtros</a>
                                     </div>
                                 </td>
                             </tr>
@@ -334,9 +347,11 @@
             <div class="card-footer dv-pagination">{{ $vehiculos->onEachSide(1)->links('pagination::bootstrap-4') }}</div>
         @endif
     </div>
+    </div>
 @stop
 
 @section('css')
+<link rel="stylesheet" href="{{ asset('css/estadisticas-excel-view.css') }}">
 <style>
 
     .dv-hero { position:relative; overflow:hidden; display:flex; align-items:center; justify-content:space-between; gap:24px; padding:26px 30px; border:1px solid rgba(45,212,191,.22); border-radius:20px; background:radial-gradient(circle at 85% 0,rgba(20,184,166,.23),transparent 34%),linear-gradient(135deg,#0f172a 0%,#12243b 55%,#0f3b3b 100%); box-shadow:0 18px 45px rgba(2,6,23,.22); }
@@ -430,4 +445,29 @@
     }
 
 </style>
+@stop
+
+@section('js')
+<script src="{{ asset('js/estadisticas-excel-view.js') }}?v={{ filemtime(public_path('js/estadisticas-excel-view.js')) }}"></script>
+<script>
+(function () {
+    const query = function () {
+        const params = new URLSearchParams(window.location.search);
+        params.delete('page');
+        params.delete('per_page');
+        return params.toString();
+    };
+
+    window.SvExcelView?.create({
+        mode: 'depositos',
+        base: @json(url('estadisticas-globales/depositos-vehiculares')),
+        query,
+        downloadPath: 'excel',
+        previewPath: 'vista-excel',
+        button: '#btn_vista_excel',
+        dashboard: '#dv_dashboard_view',
+        view: '#sv_excel_view_depositos'
+    });
+})();
+</script>
 @stop

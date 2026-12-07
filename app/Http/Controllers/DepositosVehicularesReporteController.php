@@ -38,8 +38,31 @@ class DepositosVehicularesReporteController extends Controller
         return view('admin.settings.estadisticas.depositos_vehiculares', [
             'vehiculos' => $vehiculos,
             'resumen' => $this->resumen($request),
-            'opciones' => $this->opciones(),
+            'opciones' => $this->opciones($request),
             'filtros' => $request->query(),
+            'rutas' => $this->rutas($request),
+        ]);
+    }
+
+    public function vistaExcel(Request $request)
+    {
+        $this->autorizar($request);
+        $this->validar($request, false);
+
+        $limite = 1000;
+        $total = $this->base($request)->count();
+        $vehiculos = $this->detalle($request)
+            ->orderBy('fecha_ingreso')
+            ->orderBy('v.id')
+            ->limit($limite)
+            ->get();
+
+        return response()->json([
+            'data' => $vehiculos,
+            'summary' => $this->resumen($request),
+            'total' => $total,
+            'limit' => $limite,
+            'truncated' => $total > $limite,
         ]);
     }
 
@@ -58,7 +81,7 @@ class DepositosVehicularesReporteController extends Controller
         return response()->json([
             'data' => $vehiculos->items(),
             'summary' => $this->resumen($request),
-            'options' => $this->opciones(),
+            'options' => $this->opciones($request),
             'pagination' => [
                 'current_page' => $vehiculos->currentPage(),
                 'last_page' => $vehiculos->lastPage(),
@@ -92,10 +115,25 @@ class DepositosVehicularesReporteController extends Controller
             ->selectRaw('MAX(hecho_id) as hecho_id')
             ->groupBy('vehiculo_id');
 
-        $ultimasActividades = DB::table('actividad_vehiculo')
-            ->select('vehiculo_id')
-            ->selectRaw('MAX(actividad_id) as actividad_id')
-            ->groupBy('vehiculo_id');
+        $ultimasActividades = DB::table('actividad_vehiculo as av_origen')
+            ->leftJoin('conduce_legalidad_capturas as cl_origen', 'cl_origen.actividad_id', '=', 'av_origen.actividad_id')
+            ->select('av_origen.vehiculo_id')
+            ->selectRaw(
+                'COALESCE(MAX(CASE WHEN cl_origen.id IS NOT NULL THEN av_origen.actividad_id END), '
+                . 'MAX(av_origen.actividad_id)) as actividad_id'
+            )
+            ->groupBy('av_origen.vehiculo_id');
+
+        $fundamentosConduce = DB::table('conduce_legalidad_captura_fundamentos as cf')
+            ->leftJoin('licencia_punto_infracciones as li', 'li.id', '=', 'cf.licencia_punto_infraccion_id')
+            ->select('cf.captura_id')
+            ->selectRaw("GROUP_CONCAT(DISTINCT NULLIF(TRIM(COALESCE(li.nombre, cf.infraccion_codigo)), '')) as infracciones")
+            ->selectRaw("GROUP_CONCAT(DISTINCT NULLIF(TRIM(CONCAT_WS(' ', "
+                . "CASE WHEN NULLIF(TRIM(li.articulo), '') IS NOT NULL THEN CONCAT('ART.', li.articulo) END, "
+                . "CASE WHEN NULLIF(TRIM(li.fraccion), '') IS NOT NULL THEN CONCAT('FRACC.', li.fraccion) END, "
+                . "CASE WHEN NULLIF(TRIM(li.inciso), '') IS NOT NULL THEN CONCAT('INCISO', li.inciso) END)), '')) as articulos")
+            ->selectRaw("GROUP_CONCAT(DISTINCT NULLIF(TRIM(COALESCE(cf.fundamento_legal, li.fundamento_legal)), '')) as fundamentos")
+            ->groupBy('cf.captura_id');
 
         $ultimasLiberaciones = DB::table('liberaciones')
             ->select('vehiculo_id')
@@ -111,6 +149,13 @@ class DepositosVehicularesReporteController extends Controller
                 $join->on('h.id', '=', DB::raw('COALESCE(l.hecho_id, hv.hecho_id)'));
             })
             ->leftJoin('actividades as a', 'a.id', '=', 'av.actividad_id')
+            ->leftJoin('conduce_legalidad_capturas as clc', 'clc.actividad_id', '=', 'a.id')
+            ->leftJoin('conduce_legalidad_operativos as clo', 'clo.id', '=', 'clc.operativo_id')
+            ->leftJoinSub($fundamentosConduce, 'clf', 'clf.captura_id', '=', 'clc.id')
+            ->leftJoin('licencia_punto_infracciones as cli', 'cli.id', '=', 'clc.licencia_punto_infraccion_id')
+            ->leftJoin('unidades as u', function ($join) {
+                $join->on('u.id', '=', DB::raw($this->unidad()));
+            })
             ->leftJoin('gruas as g', 'g.id', '=', 'v.grua_id')
             ->where(function ($w) {
                 $w->whereNotNull('l.id')
@@ -121,7 +166,15 @@ class DepositosVehicularesReporteController extends Controller
 
         $this->aplicarFiltrosFechaHora($q, $request);
 
-        if ($request->filled('unidad_id')) {
+        $usuario = $request->user();
+        if ($usuario && !$this->puedeVerTodasLasUnidades($usuario)) {
+            $unidadActor = (int) ($usuario->unidad_id ?? 0);
+            if ($unidadActor > 0) {
+                $q->whereRaw($this->unidad() . ' = ?', [$unidadActor]);
+            } else {
+                $q->whereRaw('1 = 0');
+            }
+        } elseif ($request->filled('unidad_id')) {
             $q->whereRaw($this->unidad() . ' = ?', [(int) $request->query('unidad_id')]);
         }
 
@@ -158,7 +211,9 @@ class DepositosVehicularesReporteController extends Controller
                     ->orWhere('v.marca', 'LIKE', $valor)
                     ->orWhere('v.linea', 'LIKE', $valor)
                     ->orWhere('l.folio_anual', 'LIKE', $valor)
-                    ->orWhere('h.folio_c5i', 'LIKE', $valor);
+                    ->orWhereRaw($this->folioApp() . ' LIKE ?', [$valor])
+                    ->orWhereRaw("CONCAT('', h.id) LIKE ?", [$valor])
+                    ->orWhereRaw("CONCAT('', a.id) LIKE ?", [$valor]);
             });
         }
 
@@ -181,14 +236,21 @@ class DepositosVehicularesReporteController extends Controller
             'l.folio_anual as folio_liberacion',
             'l.fecha_liberacion as fecha_egreso',
             'h.id as hecho_id',
-            'h.folio_c5i as hecho_folio',
             'a.id as actividad_id',
+            'clc.id as conduce_captura_id',
+            'u.nombre as unidad_nombre',
             DB::raw($this->fechaHoraIngreso() . ' as fecha_ingreso'),
+            DB::raw($this->folioApp() . ' as folio_app'),
+            DB::raw($this->conducta() . ' as conducta'),
             DB::raw($this->unidad() . ' as unidad_id'),
             DB::raw($this->municipio() . ' as municipio'),
             DB::raw($this->ubicacion() . ' as ubicacion'),
             DB::raw($this->corralon() . ' as corralon'),
             DB::raw($this->origen() . ' as origen'),
+            DB::raw("CASE WHEN clc.id IS NOT NULL THEN 1 ELSE 0 END as es_conduce"),
+            DB::raw($this->infraccionConduce() . ' as conduce_infraccion'),
+            DB::raw($this->articuloConduce() . ' as conduce_articulo'),
+            DB::raw($this->fundamentoConduce() . ' as conduce_fundamento'),
             DB::raw("CASE WHEN l.fecha_liberacion IS NOT NULL THEN 'LIBERADO' ELSE 'SIN LIBERACIÓN REGISTRADA' END as estado"),
         ]);
     }
@@ -208,18 +270,29 @@ class DepositosVehicularesReporteController extends Controller
         ];
     }
 
-    private function opciones(): array
+    private function opciones(Request $request): array
     {
+        $base = $this->base($request);
+
         return [
-            'unidades' => $this->opcionesUnidades(),
-            'tipos' => DB::table('vehiculos')->whereNotNull('tipo')->distinct()->orderBy('tipo')->pluck('tipo'),
-            'marcas' => DB::table('vehiculos')->whereNotNull('marca')->distinct()->orderBy('marca')->pluck('marca'),
-            'corralones' => DB::table('vehiculos')->whereNotNull('corralon')->distinct()->orderBy('corralon')->pluck('corralon'),
+            'unidades' => $this->opcionesUnidades($request),
+            'tipos' => (clone $base)->whereNotNull('v.tipo')->distinct()->orderBy('v.tipo')->pluck('v.tipo'),
+            'marcas' => (clone $base)->whereNotNull('v.marca')->distinct()->orderBy('v.marca')->pluck('v.marca'),
+            'corralones' => (clone $base)->whereNotNull('v.corralon')->distinct()->orderBy('v.corralon')->pluck('v.corralon'),
         ];
     }
 
-    private function opcionesUnidades()
+    private function opcionesUnidades(Request $request)
     {
+        $usuario = $request->user();
+        if ($usuario && !$this->puedeVerTodasLasUnidades($usuario)) {
+            $unidadId = (int) ($usuario->unidad_id ?? 0);
+
+            return $unidadId > 0
+                ? DB::table('unidades')->where('id', $unidadId)->pluck('nombre', 'id')
+                : collect();
+        }
+
         $unidades = DB::table('hechos')->whereNotNull('unidad_org_id')->distinct()->pluck('unidad_org_id');
         $campo = $this->columna('actividades', 'unidad_org_id')
             ? 'unidad_org_id'
@@ -241,6 +314,19 @@ class DepositosVehicularesReporteController extends Controller
     private function fechaHoraIngreso(): string
     {
         return 'COALESCE(h.created_at, a.created_at, v.fecha_inventario_grua)';
+    }
+
+    private function folioApp(): string
+    {
+        return "CASE WHEN clc.id IS NOT NULL THEN CONCAT('CL-', clc.operativo_id, '-', COALESCE(clc.folio_numero, clc.id)) "
+            . "WHEN h.id IS NOT NULL THEN CONCAT('', h.id) "
+            . "WHEN a.id IS NOT NULL THEN CONCAT('', a.id) "
+            . "ELSE CONCAT('', v.id) END";
+    }
+
+    private function conducta(): string
+    {
+        return "COALESCE(NULLIF(TRIM(h.tipo_hecho), ''), NULLIF(TRIM(v.situacion_conductor), ''), 'SIN ESPECIFICAR')";
     }
 
     private function horaIngreso(): string
@@ -285,7 +371,7 @@ class DepositosVehicularesReporteController extends Controller
             ? 'a.unidad_org_id'
             : ($this->columna('actividades', 'unidad_id') ? 'a.unidad_id' : 'NULL');
 
-        return "COALESCE(h.unidad_org_id, {$unidadActividad})";
+        return "COALESCE(h.unidad_org_id, clc.unidad_id, {$unidadActividad})";
     }
 
     private function municipio(): string
@@ -311,7 +397,30 @@ class DepositosVehicularesReporteController extends Controller
 
     private function origen(): string
     {
-        return "CASE WHEN l.hecho_id IS NOT NULL OR hv.hecho_id IS NOT NULL THEN 'SINIESTROS' WHEN av.actividad_id IS NOT NULL THEN 'ACTIVIDADES' ELSE 'OTROS' END";
+        return "CASE WHEN clc.id IS NOT NULL THEN 'CONDUCE CON LEGALIDAD' WHEN l.hecho_id IS NOT NULL OR hv.hecho_id IS NOT NULL THEN 'SINIESTROS' WHEN av.actividad_id IS NOT NULL THEN 'ACTIVIDADES' ELSE 'OTROS' END";
+    }
+
+    private function infraccionConduce(): string
+    {
+        return "COALESCE(NULLIF(TRIM(clf.infracciones), ''), NULLIF(TRIM(cli.nombre), ''), NULLIF(TRIM(clc.infraccion_codigo), ''))";
+    }
+
+    private function articuloConduce(): string
+    {
+        return "COALESCE(NULLIF(TRIM(clf.articulos), ''), NULLIF(TRIM(CONCAT_WS(' ', "
+            . "CASE WHEN NULLIF(TRIM(cli.articulo), '') IS NOT NULL THEN CONCAT('ART.', cli.articulo) END, "
+            . "CASE WHEN NULLIF(TRIM(cli.fraccion), '') IS NOT NULL THEN CONCAT('FRACC.', cli.fraccion) END, "
+            . "CASE WHEN NULLIF(TRIM(cli.inciso), '') IS NOT NULL THEN CONCAT('INCISO', cli.inciso) END)), ''))";
+    }
+
+    private function fundamentoConduce(): string
+    {
+        return "COALESCE(NULLIF(TRIM(clf.fundamentos), ''), NULLIF(TRIM(clc.fundamento_legal), ''), NULLIF(TRIM(cli.fundamento_legal), ''))";
+    }
+
+    private function puedeVerTodasLasUnidades($usuario): bool
+    {
+        return $usuario->hasRole('Superadmin') || (int) ($usuario->unidad_id ?? 0) === 3;
     }
 
     private function columna(string $tabla, string $columna): bool
@@ -336,54 +445,73 @@ class DepositosVehicularesReporteController extends Controller
         $sheet = $spreadsheet->getActiveSheet();
         $sheet->setTitle('Depósitos');
         $sheet->setShowGridlines(false);
-        $sheet->freezePane('A6');
-        $sheet->mergeCells('A2:N2');
-        $sheet->setCellValue('A2', 'Depósitos vehiculares - Reporte general');
+        $sheet->freezePane('A7');
+        $sheet->mergeCells('A2:R2');
+        $sheet->setCellValue('A2', 'Depósitos vehiculares - Tabla de remolques');
         $sheet->setCellValue('A3', 'Total de registros');
         $sheet->setCellValue('B3', $this->base($request)->count());
-        $sheet->fromArray([
-            'Núm.', 'F. creación del registro', 'Tipo de vehículo', 'Marca', 'Línea', 'Modelo',
-            'Placas', 'Serie', 'Ubicación', 'Corralón', 'F. egreso', 'Unidad ID', 'Origen', 'Estado',
-        ], null, 'A5');
 
-        $fila = 6;
+        $sheet->mergeCells('A5:D5');
+        $sheet->mergeCells('E5:H5');
+        $sheet->mergeCells('J5:K5');
+        $sheet->mergeCells('L5:O5');
+        $sheet->mergeCells('P5:R5');
+        $sheet->setCellValue('A5', 'IDENTIFICACIÓN');
+        $sheet->setCellValue('E5', 'VEHÍCULO');
+        $sheet->setCellValue('I5', 'LUGAR DE RETIRO');
+        $sheet->setCellValue('J5', 'CONDUCTA');
+        $sheet->setCellValue('L5', 'DEPÓSITO VEHICULAR');
+        $sheet->setCellValue('P5', 'OPERATIVO CONDUCE CON LEGALIDAD');
+        $sheet->fromArray([
+            'Núm.', 'Fecha de ingreso', 'Ticket CL / ID sistema', 'Inventario',
+            'Tipo', 'Marca / línea', 'Modelo / color', 'Placas / serie',
+            'Lugar de donde se retira', 'Origen', 'Tipo de conducta',
+            'Unidad', 'Corralón', 'Fecha de egreso', 'Estado',
+            'Infracción', 'Artículo', 'Fundamento legal',
+        ], null, 'A6');
+
+        $fila = 7;
         foreach ($this->detalle($request)->orderBy('fecha_ingreso')->orderBy('v.id')->cursor() as $v) {
-            $sheet->setCellValue("A{$fila}", $fila - 5);
+            $sheet->setCellValue("A{$fila}", $fila - 6);
             $this->celdaFecha($sheet, "B{$fila}", $v->fecha_ingreso);
             $campos = [
-                'C' => $v->tipo,
-                'D' => $v->marca,
-                'E' => $v->linea,
-                'F' => $v->modelo,
-                'G' => $v->placas,
-                'H' => $v->serie,
+                'C' => $v->folio_app,
+                'D' => $v->inventario,
+                'E' => $v->tipo,
+                'F' => collect([$v->marca, $v->linea])->filter()->implode(' / '),
+                'G' => collect([$v->modelo, $v->color])->filter()->implode(' / '),
+                'H' => collect([$v->placas, $v->serie])->filter()->implode(' / '),
                 'I' => $v->ubicacion,
-                'J' => $v->corralon,
-                'L' => $v->unidad_id,
-                'M' => $v->origen,
-                'N' => $v->estado,
+                'J' => $v->origen,
+                'K' => $v->conducta,
+                'L' => $v->unidad_nombre ?: $v->unidad_id,
+                'M' => $v->corralon,
+                'O' => $v->estado,
+                'P' => $v->conduce_infraccion,
+                'Q' => $v->conduce_articulo,
+                'R' => $v->conduce_fundamento,
             ];
 
             foreach ($campos as $columna => $valor) {
                 $sheet->setCellValueExplicit("{$columna}{$fila}", (string) ($valor ?? ''), DataType::TYPE_STRING);
             }
 
-            $this->celdaFecha($sheet, "K{$fila}", $v->fecha_egreso);
+            $this->celdaFecha($sheet, "N{$fila}", $v->fecha_egreso);
             $fila++;
         }
 
-        $ultima = max(5, $fila - 1);
-        if ($ultima > 5) {
-            $tabla = new Table("A5:N{$ultima}", 'TablaDepositosVehiculares');
+        $ultima = max(6, $fila - 1);
+        if ($ultima > 6) {
+            $tabla = new Table("A6:R{$ultima}", 'TablaDepositosVehiculares');
             $estilo = new TableStyle(TableStyle::TABLE_STYLE_MEDIUM2);
             $estilo->setShowRowStripes(true);
             $tabla->setStyle($estilo);
             $sheet->addTable($tabla);
         } else {
-            $sheet->setAutoFilter('A5:N5');
+            $sheet->setAutoFilter('A6:R6');
         }
 
-        $sheet->getStyle('A2:N2')->applyFromArray([
+        $sheet->getStyle('A2:R2')->applyFromArray([
             'font' => ['bold' => true, 'size' => 18, 'color' => ['rgb' => '0F172A']],
             'alignment' => ['horizontal' => Alignment::HORIZONTAL_LEFT],
         ]);
@@ -392,27 +520,42 @@ class DepositosVehicularesReporteController extends Controller
             'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => 'ECFDF5']],
             'borders' => ['bottom' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'A7F3D0']]],
         ]);
-        $sheet->getStyle('A5:N5')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
-        $sheet->getStyle('A5:N5')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0F766E');
-        $sheet->getStyle("A5:N{$ultima}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setWrapText(true);
-        if ($ultima >= 6) {
-            $sheet->getStyle("B6:B{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy hh:mm');
-            $sheet->getStyle("K6:K{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
+        $sheet->getStyle('A5:R5')->applyFromArray([
+            'font' => ['bold' => true, 'color' => ['rgb' => 'FFFFFF']],
+            'fill' => ['fillType' => Fill::FILL_SOLID, 'startColor' => ['rgb' => '155E75']],
+            'alignment' => [
+                'horizontal' => Alignment::HORIZONTAL_CENTER,
+                'vertical' => Alignment::VERTICAL_CENTER,
+            ],
+            'borders' => [
+                'allBorders' => ['borderStyle' => Border::BORDER_THIN, 'color' => ['rgb' => 'FFFFFF']],
+            ],
+        ]);
+        $sheet->getStyle('A6:R6')->getFont()->setBold(true)->getColor()->setRGB('FFFFFF');
+        $sheet->getStyle('A6:R6')->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('0F766E');
+        $sheet->getStyle('A6:R6')->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
+        $sheet->getStyle("A6:R{$ultima}")->getAlignment()->setVertical(Alignment::VERTICAL_TOP)->setWrapText(true);
+        if ($ultima >= 7) {
+            $sheet->getStyle("B7:B{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy hh:mm');
+            $sheet->getStyle("N7:N{$ultima}")->getNumberFormat()->setFormatCode('dd/mm/yyyy');
         }
 
-        foreach (['A' => 8, 'B' => 23, 'C' => 22, 'D' => 20, 'E' => 22, 'F' => 12,
-                  'G' => 18, 'H' => 28, 'I' => 55, 'J' => 30, 'K' => 16,
-                  'L' => 12, 'M' => 18, 'N' => 30] as $columna => $ancho) {
+        foreach (['A' => 8, 'B' => 22, 'C' => 18, 'D' => 16, 'E' => 20,
+                  'F' => 30, 'G' => 20, 'H' => 34, 'I' => 48, 'J' => 16,
+                  'K' => 34, 'L' => 26, 'M' => 30, 'N' => 16, 'O' => 28,
+                  'P' => 34, 'Q' => 24, 'R' => 48] as $columna => $ancho) {
             $sheet->getColumnDimension($columna)->setWidth($ancho);
         }
 
         $sheet->getRowDimension(2)->setRowHeight(28);
-        $sheet->getRowDimension(5)->setRowHeight(30);
+        $sheet->getRowDimension(5)->setRowHeight(24);
+        $sheet->getRowDimension(6)->setRowHeight(36);
         $sheet->getPageSetup()
             ->setOrientation(\PhpOffice\PhpSpreadsheet\Worksheet\PageSetup::ORIENTATION_LANDSCAPE)
             ->setFitToWidth(1)
             ->setFitToHeight(0);
-        $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(5, 5);
+        $sheet->getPageMargins()->setTop(0.35)->setRight(0.25)->setBottom(0.35)->setLeft(0.25);
+        $sheet->getPageSetup()->setRowsToRepeatAtTopByStartAndEnd(5, 6);
 
         return $spreadsheet;
     }
@@ -425,13 +568,45 @@ class DepositosVehicularesReporteController extends Controller
         }
     }
 
+    private function rutas(Request $request): array
+    {
+        $rutaActual = (string) optional($request->route())->getName();
+        $esRutaGlobal = str_starts_with($rutaActual, 'estadisticas_globales.depositos_vehiculares.');
+        $seccion = (string) $request->query('seccion', '');
+
+        $volver = match ($seccion) {
+            'siniestros' => 'settings.estadisticas_siniestros.index',
+            'delegaciones' => 'settings.estadisticas_delegaciones.index',
+            'vialidades-urbanas' => 'settings.estadisticas_vialidad.index',
+            default => $esRutaGlobal ? 'estadisticas_globales.index' : 'estadisticas.index',
+        };
+
+        return [
+            'index' => $esRutaGlobal
+                ? 'estadisticas_globales.depositos_vehiculares.index'
+                : 'reportes.depositos_vehiculares.index',
+            'excel' => $esRutaGlobal
+                ? 'estadisticas_globales.depositos_vehiculares.excel'
+                : 'reportes.depositos_vehiculares.excel',
+            'vista_excel' => 'estadisticas_globales.depositos_vehiculares.vista_excel',
+            'volver' => $volver,
+        ];
+    }
+
 
     private function autorizar(Request $request): void
     {
         $usuario = $request->user();
+        $accesoDesdeSubmenu = $usuario && !$request->is('api/*') && (
+            $usuario->can('menu-estadisticas-siniestros')
+            || $usuario->can('menu-estadisticas-delegaciones')
+            || $usuario->can('menu-vialidades-urbanas')
+            || $usuario->can('menu-estadisticas-actividades-vialidades')
+        );
         $permitido = $usuario && (
             $usuario->hasRole('Superadmin')
             || $usuario->can('ver estadisticas globales')
+            || $accesoDesdeSubmenu
             || ($usuario->can('ver configuraciones') && $usuario->can('ver estadisticas'))
         );
 
@@ -447,7 +622,7 @@ class DepositosVehicularesReporteController extends Controller
             'hora_hasta' => ['nullable', 'date_format:H:i'],
             'fecha_campo' => ['nullable', Rule::in(['ingreso', 'egreso'])],
             'unidad_id' => ['nullable', 'integer', 'min:1'],
-            'origen' => ['nullable', Rule::in(['SINIESTROS', 'ACTIVIDADES', 'OTROS'])],
+            'origen' => ['nullable', Rule::in(['CONDUCE CON LEGALIDAD', 'SINIESTROS', 'ACTIVIDADES', 'OTROS'])],
             'estado' => ['nullable', Rule::in(['liberado', 'sin_liberacion'])],
             'q' => ['nullable', 'string', 'max:150'],
             'municipio' => ['nullable', 'string', 'max:120'],
@@ -457,6 +632,8 @@ class DepositosVehicularesReporteController extends Controller
             'color' => ['nullable', 'string', 'max:50'],
             'linea' => ['nullable', 'string', 'max:100'],
             'modelo' => ['nullable', 'string', 'max:20'],
+            'seccion' => ['nullable', Rule::in(['siniestros', 'delegaciones', 'vialidades-urbanas'])],
+            '_excel_title' => ['nullable', 'string', 'max:120'],
         ];
 
         if ($conPaginacion) {

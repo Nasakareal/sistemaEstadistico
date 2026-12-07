@@ -124,6 +124,84 @@
         return tableShell(body);
     }
 
+    function formatDate(value, withTime = false) {
+        if (!value) return '';
+        const raw = String(value);
+        const parts = raw.match(/^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+        if (parts) {
+            const date = `${parts[3]}/${parts[2]}/${parts[1]}`;
+            return withTime && parts[4] ? `${date} ${parts[4]}:${parts[5]}` : date;
+        }
+
+        const normalized = raw.replace(' ', 'T');
+        const date = new Date(normalized);
+        if (Number.isNaN(date.getTime())) return raw;
+
+        return new Intl.DateTimeFormat('es-MX', {
+            day: '2-digit',
+            month: '2-digit',
+            year: 'numeric',
+            ...(withTime ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
+        }).format(date);
+    }
+
+    function buildDeposits(data, context) {
+        const vehicles = data.data || [];
+        const headers = [
+            'No.', 'FECHA DE INGRESO', 'TICKET CL / ID SISTEMA', 'INVENTARIO', 'VEHÍCULO',
+            'LUGAR DE DONDE SE RETIRA', 'CONDUCTA', 'CORRALÓN', 'FECHA DE EGRESO', 'ESTADO',
+            'INFRACCIÓN', 'ARTÍCULO', 'FUNDAMENTO LEGAL'
+        ];
+        let row = 4;
+        let body = titleRows(context.title, context.period);
+
+        body += `<tr class="sv-excel-main-header">${rowNumber(3)}${headers.map((header, index) => {
+            const color = index <= 2 ? 'sv-excel-header-blue' : (index <= 5 ? 'sv-excel-header-green' : 'sv-excel-header-cyan');
+            return cell(header, 3, COLUMN_LETTERS[index], color);
+        }).join('')}</tr>`;
+
+        if (!vehicles.length) {
+            body += `<tr>${rowNumber(row)}${cell(1, row, 'A', 'sv-excel-number')}${cell('SIN DATOS', row, 'B', 'sv-excel-category')}${cell('No hay depósitos vehiculares para los filtros seleccionados', row, 'C', 'sv-excel-empty', 'colspan="11"')}</tr>`;
+            row++;
+        }
+
+        vehicles.forEach((vehicle, index) => {
+            const vehicleText = [
+                vehicle.tipo,
+                [vehicle.marca, vehicle.linea].filter(Boolean).join(' / '),
+                [vehicle.modelo, vehicle.color].filter(Boolean).join(' / '),
+                vehicle.placas ? `PLACAS ${vehicle.placas}` : '',
+                vehicle.serie ? `SERIE ${vehicle.serie}` : '',
+            ].filter(Boolean).join('; ');
+            const conduct = [vehicle.origen, vehicle.conducta].filter(Boolean).join('; ');
+
+            body += `<tr class="${index % 2 === 1 ? 'sv-excel-band' : ''}">${rowNumber(row)}`;
+            body += cell(index + 1, row, 'A', 'sv-excel-number sv-excel-bold');
+            body += cell(formatDate(vehicle.fecha_ingreso, true), row, 'B');
+            body += cell(vehicle.folio_app || '', row, 'C');
+            body += cell(vehicle.inventario || '', row, 'D');
+            body += cell(vehicleText || 'SIN DATOS DEL VEHÍCULO', row, 'E');
+            body += cell(vehicle.ubicacion || 'SIN ESPECIFICAR', row, 'F');
+            body += cell(conduct || 'SIN ESPECIFICAR', row, 'G');
+            body += cell(vehicle.corralon || 'SIN ESPECIFICAR', row, 'H');
+            body += cell(formatDate(vehicle.fecha_egreso), row, 'I');
+            body += cell(vehicle.estado || '', row, 'J');
+            body += cell(vehicle.conduce_infraccion || '', row, 'K');
+            body += cell(vehicle.conduce_articulo || '', row, 'L');
+            body += cell(vehicle.conduce_fundamento || '', row, 'M');
+            body += '</tr>';
+            row++;
+        });
+
+        body += `<tr class="sv-excel-total">${rowNumber(row)}`;
+        body += cell('TOTAL', row, 'A', '', 'colspan="2"');
+        body += cell(displayNumber(data.summary?.total), row, 'C', 'sv-excel-number');
+        body += cell(data.truncated ? `Vista limitada a ${data.limit} registros. La descarga incluye el resultado completo.` : 'REGISTROS FILTRADOS', row, 'D', '', 'colspan="10"');
+        body += '</tr>';
+
+        return tableShell(body);
+    }
+
     function subheader(row, leftTitle, rightTitle = '') {
         return `<tr class="sv-excel-subheader">${rowNumber(row)}`
             + cell('', row, 'A')
@@ -224,8 +302,8 @@
     }
 
     function periodContext() {
-        const from = document.getElementById('f_desde')?.value || '';
-        const to = document.getElementById('f_hasta')?.value || '';
+        const from = document.getElementById('f_desde')?.value || document.getElementById('desde')?.value || '';
+        const to = document.getElementById('f_hasta')?.value || document.getElementById('hasta')?.value || '';
         const format = value => {
             if (!value) return '';
             const [year, month, day] = value.split('-');
@@ -240,6 +318,11 @@
             const unit = document.getElementById('f_unidad');
             const selected = unit?.selectedOptions?.[0]?.textContent?.trim();
             return selected && !/^todas/i.test(selected) ? selected.toUpperCase() : 'TODAS LAS UNIDADES';
+        }
+        if (mode === 'depositos') {
+            const unit = document.getElementById('unidad_id');
+            const selected = unit?.selectedOptions?.[0]?.textContent?.trim();
+            return selected && !/^todas/i.test(selected) ? selected.toUpperCase() : 'DEPÓSITOS VEHICULARES';
         }
         const origin = document.getElementById('f_origen_hechos');
         const selected = origin?.selectedOptions?.[0]?.textContent?.trim();
@@ -294,6 +377,9 @@
                         fetchJson(options.base, 'resumen/categorias', query),
                     ]);
                     sheet.innerHTML = buildActivities({ kpis, summary }, context);
+                } else if (options.mode === 'depositos') {
+                    const deposits = await fetchJson(options.base, options.previewPath || 'vista-excel', query);
+                    sheet.innerHTML = buildDeposits(deposits, context);
                 } else {
                     const [kpis, vehicles] = await Promise.all([
                         fetchJson(options.base, 'kpis', query),

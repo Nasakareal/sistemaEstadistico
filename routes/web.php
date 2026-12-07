@@ -434,6 +434,15 @@ Route::prefix('estadisticas-globales')->middleware(['auth','can:ver estadisticas
     Route::get('/export/mensual',[EstadisticasGlobalesController::class,'exportMensual'])->name('estadisticas_globales.export.mensual');
 });
 
+Route::prefix('estadisticas-globales/depositos-vehiculares')->middleware('auth')->group(function () {
+    Route::get('/', [DepositosVehicularesReporteController::class, 'index'])
+        ->name('estadisticas_globales.depositos_vehiculares.index');
+    Route::get('/vista-excel', [DepositosVehicularesReporteController::class, 'vistaExcel'])
+        ->name('estadisticas_globales.depositos_vehiculares.vista_excel');
+    Route::get('/excel', [DepositosVehicularesReporteController::class, 'export'])
+        ->name('estadisticas_globales.depositos_vehiculares.excel');
+});
+
 Route::prefix('estadisticas-actividades')->middleware(['auth','can:ver estadisticas actividades'])->group(function () {
     Route::get('/',[EstadisticasActividadesController::class,'index'])->name('estadisticas_actividades.index');
     Route::post('/preferencias/graficas',[EstadisticasActividadesController::class,'updateChartLayout'])->name('estadisticas_actividades.preferencias_graficas');

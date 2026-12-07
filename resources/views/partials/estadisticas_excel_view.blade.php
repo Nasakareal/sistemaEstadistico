@@ -42,7 +42,7 @@
                     <i class="fas fa-sync-alt" aria-hidden="true"></i>
                     <span>Actualizar</span>
                 </button>
-                @if ($excelMode === 'actividades')
+                @if (in_array($excelMode, ['actividades', 'depositos'], true))
                     <button type="button" class="sv-excel-ribbon-button" data-excel-action="download">
                         <i class="fas fa-file-excel" aria-hidden="true"></i>
                         <span>Descargar</span>

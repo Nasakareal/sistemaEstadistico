@@ -86,13 +86,13 @@ class ListaAsistenciaService
         $operativo = $personal
             ->filter(fn (Personal $elemento) => $this->debeAparecerEnOperativo($elemento, $fechaServicio, (int) $turnoActivo->id))
             ->map(fn (Personal $elemento) => $this->fila($elemento, $fechaServicio, 'operativo'))
-            ->sortBy(fn (array $fila) => sprintf('%02d-%s', $this->prioridadServicio($fila['servicio']), $fila['nombre']))
+            ->sortBy('orden_nombre', SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
 
         $licencias = $personal
             ->filter(fn (Personal $elemento) => $this->esTurnoLicencias($elemento))
             ->map(fn (Personal $elemento) => $this->fila($elemento, $fechaServicio, 'licencias'))
-            ->sortBy('nombre')
+            ->sortBy('orden_nombre', SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
 
         $filas = $operativo->concat($licencias)->values()->map(function (array $fila, int $indice) {
@@ -100,10 +100,7 @@ class ListaAsistenciaService
             return $fila;
         });
 
-        $subdirector = $personal->first(function (Personal $elemento) {
-            return $this->tieneRol($elemento, 'Subdirector')
-                || Str::contains(Str::upper(Str::ascii((string) $elemento->puesto)), 'SUBDIRECTOR');
-        });
+        $subdirector = $personal->first(fn (Personal $elemento) => $this->esSubdirectorFirmante($elemento));
 
         return [
             'fecha' => $fechaServicio,
@@ -134,8 +131,12 @@ class ListaAsistenciaService
 
     protected function debeAparecerEnOperativo(Personal $personal, Carbon $fecha, int $turnoActivoId): bool
     {
-        if (!$personal->turno || $this->esTurnoLicencias($personal)) {
+        if ($this->esTurnoLicencias($personal) || $this->esSubdirectorFirmante($personal)) {
             return false;
+        }
+
+        if (!$personal->turno) {
+            return true;
         }
 
         $tipo = Str::upper(trim((string) $personal->turno->tipo_rol));
@@ -144,12 +145,12 @@ class ListaAsistenciaService
             return (int) $personal->turno_id === $turnoActivoId;
         }
 
-        if (!in_array($tipo, ['RADIO_24X24', 'RADIO_12X36'], true)) {
-            return false;
+        if (in_array($tipo, ['RADIO_24X24', 'RADIO_12X36'], true)) {
+            return $this->turnoService->turnoTrabajaEn($personal->turno, $fecha->copy()->setTime(8, 0))
+                || $this->turnoService->turnoTrabajaEn($personal->turno, $fecha->copy()->setTime(20, 0));
         }
 
-        return $this->turnoService->turnoTrabajaEn($personal->turno, $fecha->copy()->setTime(8, 0))
-            || $this->turnoService->turnoTrabajaEn($personal->turno, $fecha->copy()->setTime(20, 0));
+        return $this->turnoService->turnoTrabajaEn($personal->turno, $fecha->copy()->setTime(12, 0));
     }
 
     protected function fila(Personal $personal, Carbon $fecha, string $seccion): array
@@ -165,6 +166,11 @@ class ListaAsistenciaService
             $servicio = 'BASE DE RADIO';
         } elseif ($this->tieneRol($personal, 'Jefe de Grupo')) {
             $servicio = 'COMANDANTE DE TURNO';
+        } elseif (
+            Str::contains(Str::upper(Str::ascii((string) $personal->puesto)), 'ADMINISTRATIVO')
+            || Str::contains(Str::upper(Str::ascii((string) optional($personal->turno)->nombre)), 'ADMINISTRATIVO')
+        ) {
+            $servicio = 'ADMINISTRATIVO';
         } else {
             $servicio = 'DE RECORRIDO';
         }
@@ -174,6 +180,11 @@ class ListaAsistenciaService
             'personal_id' => (int) $personal->id,
             'grado' => Str::upper(trim((string) ($personal->grado ?: 'SIN GRADO'))),
             'nombre' => Str::upper($personal->nombre_completo),
+            'orden_nombre' => Str::upper(Str::ascii(trim(implode(' ', array_filter([
+                $personal->ap_paterno,
+                $personal->ap_materno,
+                $personal->nombre,
+            ]))))),
             'servicio' => $servicio,
             'estado' => $estado,
             'novedad' => $estado === 'EN_SERVICIO' ? '' : $this->etiquetaEstado($estado),
@@ -215,13 +226,10 @@ class ListaAsistenciaService
         );
     }
 
-    protected function prioridadServicio(string $servicio): int
+    protected function esSubdirectorFirmante(Personal $personal): bool
     {
-        return [
-            'COMANDANTE DE TURNO' => 0,
-            'BASE DE RADIO' => 1,
-            'DE RECORRIDO' => 2,
-        ][$servicio] ?? 9;
+        return $this->tieneRol($personal, 'Subdirector')
+            || Str::contains(Str::upper(Str::ascii((string) $personal->puesto)), 'SUBDIRECTOR');
     }
 
     protected function etiquetaEstado(string $estado): string

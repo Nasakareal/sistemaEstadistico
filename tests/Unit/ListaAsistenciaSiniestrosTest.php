@@ -2,7 +2,11 @@
 
 namespace Tests\Unit;
 
+use App\Models\Personal;
+use App\Models\Turno;
+use App\Services\EstadoFuerzaService;
 use App\Services\Siniestros\ListaAsistenciaService;
+use App\Services\TurnoService;
 use Carbon\Carbon;
 use ReflectionClass;
 use Tests\TestCase;
@@ -44,6 +48,41 @@ class ListaAsistenciaSiniestrosTest extends TestCase
         $this->assertStringContainsString("10:00 p. m.", $screen);
     }
 
+    public function test_incluye_subdirector_administrativos_y_personal_sin_turno_en_dia_laborable(): void
+    {
+        $service = new ListaAsistenciaService(new TurnoService(), new EstadoFuerzaService());
+        $method = (new ReflectionClass($service))->getMethod('debeAparecerEnOperativo');
+        $method->setAccessible(true);
+        $fecha = Carbon::parse('2026-12-09', 'America/Mexico_City');
+
+        $this->assertTrue($method->invoke($service, $this->personalConTurno('SUBDIRECTOR', 'SIEMPRE'), $fecha, 2));
+        $this->assertTrue($method->invoke($service, $this->personalConTurno('ADMINISTRATIVO L-V', 'LUN_VIE'), $fecha, 2));
+        $this->assertTrue($method->invoke($service, $this->personalSinTurno(), $fecha, 2));
+    }
+
+    public function test_no_incluye_el_turno_24x24_que_esta_franco(): void
+    {
+        $service = new ListaAsistenciaService(new TurnoService(), new EstadoFuerzaService());
+        $method = (new ReflectionClass($service))->getMethod('debeAparecerEnOperativo');
+        $method->setAccessible(true);
+        $fecha = Carbon::parse('2026-12-09', 'America/Mexico_City');
+        $personal = $this->personalConTurno('A', '24X24', 1);
+
+        $this->assertFalse($method->invoke($service, $personal, $fecha, 2));
+    }
+
+    public function test_el_subdirector_firmante_no_aparece_como_renglon_de_asistencia(): void
+    {
+        $service = new ListaAsistenciaService(new TurnoService(), new EstadoFuerzaService());
+        $method = (new ReflectionClass($service))->getMethod('debeAparecerEnOperativo');
+        $method->setAccessible(true);
+        $fecha = Carbon::parse('2026-12-09', 'America/Mexico_City');
+        $subdirector = $this->personalConTurno('SUBDIRECTOR', 'SIEMPRE');
+        $subdirector->setAttribute('puesto', 'SUBDIRECTOR');
+
+        $this->assertFalse($method->invoke($service, $subdirector, $fecha, 2));
+    }
+
     private function serviceWithoutConstructor(): ListaAsistenciaService
     {
         return (new ReflectionClass(ListaAsistenciaService::class))->newInstanceWithoutConstructor();
@@ -56,5 +95,28 @@ class ListaAsistenciaSiniestrosTest extends TestCase
         $this->assertFileExists($fullPath);
 
         return (string) file_get_contents($fullPath);
+    }
+
+    private function personalConTurno(string $nombre, string $tipo, int $turnoId = 10): Personal
+    {
+        $personal = new Personal([
+            'turno_id' => $turnoId,
+            'estatus' => 'ACTIVO',
+        ]);
+        $personal->setRelation('turno', new Turno([
+            'nombre' => $nombre,
+            'slug' => str_replace(' ', '-', strtolower($nombre)),
+            'tipo_rol' => $tipo,
+        ]));
+
+        return $personal;
+    }
+
+    private function personalSinTurno(): Personal
+    {
+        $personal = new Personal(['estatus' => 'ACTIVO']);
+        $personal->setRelation('turno', null);
+
+        return $personal;
     }
 }

@@ -31,7 +31,9 @@
         .c-servicio { width: 20%; text-align: center; font-weight: bold; }
         .c-hora { width: 6.2%; text-align: center; }
         .c-firma { width: 12.55%; text-align: center; font-weight: bold; }
-        .section td { height: 24px; background: #e1e1e1; text-align: center; font-weight: bold; font-size: 12px; letter-spacing: .4px; }
+        table.licenses { page-break-before: always; }
+        table.licenses thead { page-break-inside: avoid; }
+        .section th { height: 24px; background: #d8d8d8; text-align: center; font-weight: bold; font-size: 12px; letter-spacing: .4px; }
         .novedad { font-size: 10.5px; }
         .signature { margin-top: 24px; text-align: center; font-weight: bold; font-size: 12px; line-height: 1.4; page-break-inside: avoid; }
         .signature .respect { letter-spacing: 5px; margin-bottom: 28px; }
@@ -95,8 +97,25 @@
                 <tr><td colspan="8" style="text-align:center;">SIN PERSONAL OPERATIVO PROGRAMADO</td></tr>
             @endforelse
 
-            @if($licencias->isNotEmpty())
-                <tr class="section"><td colspan="8">MÓDULOS DE LICENCIAS</td></tr>
+        </tbody>
+    </table>
+
+    @if($licencias->isNotEmpty())
+        <table class="roster licenses">
+            <thead>
+                <tr class="section"><th colspan="8">MÓDULOS DE LICENCIAS</th></tr>
+                <tr>
+                    <th class="c-num">No.</th>
+                    <th class="c-grado">Grado</th>
+                    <th class="c-nombre">Nombre completo</th>
+                    <th class="c-servicio">Servicio asignado</th>
+                    <th class="c-hora">Hora de entrada</th>
+                    <th class="c-firma">Firma</th>
+                    <th class="c-hora">Hora de salida</th>
+                    <th class="c-firma">Firma</th>
+                </tr>
+            </thead>
+            <tbody>
                 @foreach($licencias as $fila)
                     <tr>
                         <td class="c-num">{{ $fila['numero'] }}</td>
@@ -109,9 +128,9 @@
                         <td class="c-firma novedad">{{ $fila['novedad'] }}</td>
                     </tr>
                 @endforeach
-            @endif
-        </tbody>
-    </table>
+            </tbody>
+        </table>
+    @endif
 
     <div class="signature">
         <div class="respect">RESPETUOSAMENTE</div>

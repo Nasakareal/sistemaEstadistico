@@ -22,21 +22,37 @@ class EstadoFuerzaService
         }
 
         $incActiva = $personal->incidencias
-            ? $personal->incidencias->first(function ($inc) use ($momento) {
-                $inicioRaw = $inc->fecha_inicio ?? null;
-                $finRaw = $inc->fecha_fin ?? null;
+            ? $personal->incidencias
+                ->filter(function ($inc) use ($momento) {
+                    if ($inc->activo !== null && !(bool) $inc->activo) {
+                        return false;
+                    }
 
-                if (!$inicioRaw) return false;
+                    $inicioRaw = $inc->fecha_inicio ?? null;
+                    $finRaw = $inc->fecha_fin ?? null;
 
-                $inicio = Carbon::parse($inicioRaw, 'America/Mexico_City')->startOfDay();
-                $fin = $finRaw ? Carbon::parse($finRaw, 'America/Mexico_City')->endOfDay() : null;
+                    if (!$inicioRaw) return false;
 
-                if ($fin) {
-                    return $momento->between($inicio, $fin);
-                }
+                    $inicio = Carbon::parse($inicioRaw, 'America/Mexico_City')->startOfDay();
+                    $fin = $finRaw ? Carbon::parse($finRaw, 'America/Mexico_City')->endOfDay() : null;
 
-                return $momento->greaterThanOrEqualTo($inicio);
-            })
+                    if ($fin) {
+                        return $momento->between($inicio, $fin);
+                    }
+
+                    return $momento->greaterThanOrEqualTo($inicio);
+                })
+                ->sort(function ($a, $b) {
+                    $inicioA = Carbon::parse($a->fecha_inicio, 'America/Mexico_City')->timestamp;
+                    $inicioB = Carbon::parse($b->fecha_inicio, 'America/Mexico_City')->timestamp;
+
+                    if ($inicioA !== $inicioB) {
+                        return $inicioB <=> $inicioA;
+                    }
+
+                    return (int) ($b->id ?? 0) <=> (int) ($a->id ?? 0);
+                })
+                ->first()
             : null;
 
         if ($incActiva) {

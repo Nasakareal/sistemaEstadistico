@@ -35,6 +35,46 @@ class OpenAIServiceTest extends TestCase
         $this->assertSame('Juan Pérez', $resultado['persona']);
     }
 
+    public function test_interpreta_expediente_de_patrulla_por_economico_abreviado(): void
+    {
+        $resultado = (new OpenAIService())->interpretar('Dame toda la información de la patrulla 3343');
+
+        $this->assertSame('detalle_patrulla', $resultado['accion']);
+        $this->assertSame('3343', $resultado['patrulla']);
+    }
+
+    public function test_interpreta_consulta_de_unidad_de_patrulla(): void
+    {
+        $resultado = (new OpenAIService())->interpretar('¿A qué unidad pertenece la 26-3343?');
+
+        $this->assertSame('detalle_patrulla', $resultado['accion']);
+        $this->assertSame('26-3343', $resultado['patrulla']);
+    }
+
+    public function test_interpreta_formas_comunes_de_solicitar_una_patrulla(): void
+    {
+        $casos = [
+            'Dame los datos de la patrulla 26 3343' => '26 3343',
+            'Consulta el económico 26/3343' => '26/3343',
+            'Busca las placas ABC 123 A' => 'ABC 123 A',
+            'Información de la unidad móvil 26.3343' => '26.3343',
+            '¿De qué agrupamiento es la 3343?' => '3343',
+            'Revisa la radio patrulla 26 - 3343 por favor' => '26 - 3343',
+            'Ficha del eco. 3343' => '3343',
+            'Checa la patruya 26 3343' => '26 3343',
+            'Dame la unidad 26_3343' => '26_3343',
+        ];
+
+        $service = new OpenAIService();
+
+        foreach ($casos as $mensaje => $esperado) {
+            $resultado = $service->interpretar($mensaje);
+
+            $this->assertSame('detalle_patrulla', $resultado['accion'], $mensaje);
+            $this->assertSame($esperado, $resultado['patrulla'], $mensaje);
+        }
+    }
+
     public function test_interpreta_tarjeta_de_elemento_localmente(): void
     {
         $service = new OpenAIService();

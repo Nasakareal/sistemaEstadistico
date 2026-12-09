@@ -3,6 +3,7 @@
 namespace App\Services\WhatsApp;
 
 use App\Models\Hechos;
+use App\Models\Patrulla;
 use App\Models\Personal;
 use App\Models\PersonalDocumento;
 use App\Services\Fotos\HechoFotoStorage;
@@ -128,6 +129,130 @@ class WhatsAppRenderService
         return [
             'text' => implode("\n\n", array_values(array_filter($bloques, fn ($item) => trim((string) $item) !== ''))),
             'images' => $detalle['imagenes'],
+        ];
+    }
+
+    public function renderDetallePatrulla(Patrulla $patrulla): array
+    {
+        $patrulla->loadMissing([
+            'unidad',
+            'turno',
+            'fotos',
+            'personal',
+            'usuarios',
+            'kilometrajes.usuario',
+            'ultimaBitacoraServicio.turno',
+            'ultimaBitacoraServicio.capturadoPor',
+            'ultimaEntregaRecepcion.entregaUsuario',
+            'ultimaEntregaRecepcion.recibeUsuario',
+        ]);
+
+        $lineas = [
+            'ID interno: ' . $patrulla->id,
+            'Número económico: ' . ($patrulla->numero_economico ?: 'S/N'),
+            'Unidad: ' . (optional($patrulla->unidad)->nombre ?: 'SIN UNIDAD'),
+            'Turno asignado: ' . (optional($patrulla->turno)->nombre ?: 'SIN TURNO'),
+            'Estado: ' . ($patrulla->activa ? 'ACTIVA' : 'INACTIVA'),
+            'Tipo: ' . ($patrulla->tipo ?: 'NO ESPECIFICADO'),
+            'Marca: ' . ($patrulla->marca ?: 'NO ESPECIFICADA'),
+            'Línea: ' . ($patrulla->linea ?: 'NO ESPECIFICADA'),
+            'Modelo / año: ' . ($patrulla->modelo ?: 'NO ESPECIFICADO'),
+            'Placas: ' . ($patrulla->placas ?: 'NO REGISTRADAS'),
+            'Serie / VIN: ' . ($patrulla->serie ?: 'NO REGISTRADA'),
+            'Número de motor: ' . ($patrulla->no_motor ?: 'NO REGISTRADO'),
+            'Color: ' . ($patrulla->color ?: 'NO ESPECIFICADO'),
+            'A resguardo de: ' . ($patrulla->resguardo_nombre ?: 'NO ESPECIFICADO'),
+            'Observaciones: ' . ($patrulla->observaciones ?: 'SIN OBSERVACIONES'),
+            'Fecha de alta: ' . ($patrulla->created_at ? $patrulla->created_at->format('d-m-Y H:i') : 'SIN FECHA'),
+            'Última actualización: ' . ($patrulla->updated_at ? $patrulla->updated_at->format('d-m-Y H:i') : 'SIN FECHA'),
+        ];
+
+        $asignados = collect($patrulla->personal ?? [])
+            ->filter(fn ($personal) => mb_strtoupper((string) ($personal->estatus ?? ''), 'UTF-8') === 'ACTIVO')
+            ->map(fn ($personal) => $personal->nombre_completo)
+            ->filter()
+            ->merge(collect($patrulla->usuarios ?? [])->map(fn ($usuario) => trim((string) ($usuario->name ?? ''))))
+            ->filter()
+            ->unique()
+            ->values();
+
+        $lineas[] = $asignados->isEmpty()
+            ? 'Personal asignado: SIN ASIGNACIÓN ACTIVA'
+            : 'Personal asignado: ' . $asignados->implode(', ');
+
+        $ultimoKilometraje = collect($patrulla->kilometrajes ?? [])->sortByDesc('fecha')->first();
+        if ($ultimoKilometraje) {
+            $lineas[] = 'Último kilometraje: '
+                . ($ultimoKilometraje->kilometraje_reportado ?? 'S/D') . ' km'
+                . ' | Fecha ' . ($ultimoKilometraje->fecha ? $ultimoKilometraje->fecha->format('d-m-Y') : 'S/F')
+                . ($ultimoKilometraje->kilometros_recorridos !== null ? ' | Recorridos ' . $ultimoKilometraje->kilometros_recorridos . ' km' : '')
+                . ($ultimoKilometraje->observaciones ? ' | ' . $ultimoKilometraje->observaciones : '');
+        } else {
+            $lineas[] = 'Último kilometraje: SIN REGISTRO';
+        }
+
+        $bitacora = $patrulla->ultimaBitacoraServicio;
+        if ($bitacora) {
+            $responsable = $bitacora->capturado_por_nombre ?: optional($bitacora->capturadoPor)->name;
+            $lineas[] = 'Última bitácora: '
+                . ($bitacora->fecha ? $bitacora->fecha->format('d-m-Y') : 'SIN FECHA')
+                . ' | ' . mb_strtoupper((string) ($bitacora->estatus ?: 'SIN ESTATUS'), 'UTF-8')
+                . ($bitacora->hora_inicio ? ' | Inicio ' . substr((string) $bitacora->hora_inicio, 0, 5) : '')
+                . ($bitacora->hora_fin ? ' | Fin ' . substr((string) $bitacora->hora_fin, 0, 5) : '')
+                . ($responsable ? ' | Responsable ' . $responsable : '')
+                . ($bitacora->kilometraje_inicio !== null ? ' | Km inicial ' . $bitacora->kilometraje_inicio : '')
+                . ($bitacora->kilometraje_fin !== null ? ' | Km final ' . $bitacora->kilometraje_fin : '')
+                . ($bitacora->observaciones ? ' | ' . $bitacora->observaciones : '');
+        } else {
+            $lineas[] = 'Última bitácora: SIN REGISTRO';
+        }
+
+        $entrega = $patrulla->ultimaEntregaRecepcion;
+        if ($entrega) {
+            $lineas[] = 'Última entrega / recepción: '
+                . ($entrega->fecha ? $entrega->fecha->format('d-m-Y') : 'SIN FECHA')
+                . ($entrega->hora_real ? ' | Hora ' . substr((string) $entrega->hora_real, 0, 5) : '')
+                . ($entrega->entrega_nombre ? ' | Entrega ' . $entrega->entrega_nombre : '')
+                . ($entrega->recibe_nombre ? ' | Recibe ' . $entrega->recibe_nombre : '')
+                . ($entrega->kilometraje !== null ? ' | Km ' . $entrega->kilometraje : '')
+                . ($entrega->nivel_combustible !== null ? ' | Combustible ' . $entrega->nivel_combustible . '%' : '')
+                . ($entrega->novedades ? ' | Novedades: ' . $entrega->novedades : '')
+                . ($entrega->danos_existentes ? ' | Daños: ' . $entrega->danos_existentes : '')
+                . ($entrega->observaciones ? ' | Observaciones: ' . $entrega->observaciones : '');
+        } else {
+            $lineas[] = 'Última entrega / recepción: SIN REGISTRO';
+        }
+
+        $imagenes = collect([$patrulla->foto])
+            ->merge(collect($patrulla->fotos ?? [])->pluck('foto'))
+            ->map(fn ($ruta) => trim((string) $ruta))
+            ->filter()
+            ->unique()
+            ->take(3)
+            ->map(fn ($ruta) => asset('storage/' . ltrim(str_replace('\\', '/', $ruta), '/')))
+            ->values()
+            ->all();
+
+        $documentos = [];
+        if ($patrulla->resguardo_pdf) {
+            $documentos[] = [
+                'path' => $patrulla->resguardo_pdf,
+                'filename' => 'Resguardo_patrulla_' . preg_replace('/[^A-Za-z0-9_-]/', '_', (string) $patrulla->numero_economico) . '.pdf',
+                'caption' => 'Resguardo de la patrulla ' . $patrulla->numero_economico,
+            ];
+        }
+
+        return [
+            'text' => implode("\n\n", array_filter([
+                'GUARDIA CIVIL',
+                'COORDINACIÓN DEL AGRUPAMIENTO DE SEGURIDAD VIAL',
+                $this->lineaUnidadPorId($patrulla->unidad_id ? (int) $patrulla->unidad_id : null),
+                'EXPEDIENTE DE PATRULLA',
+                implode("\n", $lineas),
+                'PARA CONOCIMIENTO DE LA SUPERIORIDAD.',
+            ], fn ($item) => trim((string) $item) !== '')),
+            'images' => $imagenes,
+            'documents' => $documentos,
         ];
     }
 

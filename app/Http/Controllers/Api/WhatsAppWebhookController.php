@@ -181,9 +181,19 @@ class WhatsAppWebhookController extends Controller
         $this->clearUnauthorizedSender($from);
 
         $context = $this->userResolverService->resolveContext($user);
+        $state = $this->stateService->getContext($from);
 
         if (($input['type'] ?? '') === 'text') {
             $mensajeTexto = trim((string) ($input['value'] ?? ''));
+
+            if ($this->shouldAttemptDirectPatrulla($mensajeTexto, $state)) {
+                $patrulla = $this->queryService->executePatrullaDirecta($user, $context, $mensajeTexto);
+
+                if ($patrulla !== null) {
+                    $this->sendPacket($from, $patrulla);
+                    return;
+                }
+            }
 
             if (
                 $mensajeTexto !== ''
@@ -212,8 +222,6 @@ class WhatsAppWebhookController extends Controller
                 }
             }
         }
-
-        $state = $this->stateService->getContext($from);
 
         if ($this->isResetCommand((string) ($input['value'] ?? ''))) {
             $this->stateService->clear($from);
@@ -260,6 +268,32 @@ class WhatsAppWebhookController extends Controller
 
         $this->stateService->clear($from);
         $this->startConversation($from, $user, $context);
+    }
+
+    protected function shouldAttemptDirectPatrulla(string $value, array $state): bool
+    {
+        $value = trim($value);
+
+        if ($value === '' || ($state['step'] ?? '') === 'await_param') {
+            return false;
+        }
+
+        if (preg_match('/^\d{4,8}$/', $value)) {
+            return true;
+        }
+
+        if (!preg_match('/\d/', $value)) {
+            return false;
+        }
+
+        if (preg_match('/^(?=.*[A-Za-z])(?=.*\d)[A-Za-z0-9]{5,12}$/', $value)) {
+            return true;
+        }
+
+        return (bool) preg_match(
+            '/^[A-Za-z0-9]{1,10}(?:\s*[-\/._ ]\s*[A-Za-z0-9]{1,10}){1,2}$/',
+            $value
+        );
     }
 
     protected function startConversation(string $from, $user, array $context): void

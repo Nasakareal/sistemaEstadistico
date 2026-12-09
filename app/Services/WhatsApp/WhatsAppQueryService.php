@@ -6,6 +6,7 @@ use App\Models\Actividad;
 use App\Models\Hechos;
 use App\Models\Lesionado;
 use App\Models\OperativoDispositivo;
+use App\Models\Patrulla;
 use App\Models\Personal;
 use App\Models\PersonalAsignacion;
 use App\Models\PuestaDisposicion;
@@ -56,6 +57,9 @@ class WhatsAppQueryService
 
             case 'detalle_personal':
                 return $this->detallePersonalOpenAI($user, $context, $json);
+
+            case 'detalle_patrulla':
+                return $this->detallePatrullaOpenAI($user, $context, $json);
 
             case 'top_puestas_elementos':
                 return $this->topPuestasElementosOpenAI($user, $context, $json);
@@ -233,6 +237,13 @@ class WhatsAppQueryService
             return $this->detallePersonalPorBusqueda($user, $context, $module, $value);
         }
 
+        if ($action === 'expediente_patrulla') {
+            return $this->detallePatrullaReporte(
+                $this->resolvePatrullaUnitIdFromModule($user, $context, $module),
+                $value
+            );
+        }
+
         if ($action === 'tarjeta_top_puestas') {
             return $this->tarjetaTopPuestasPorModulo($user, $context, $module, $value);
         }
@@ -249,6 +260,30 @@ class WhatsAppQueryService
         return [
             'text' => 'No pude procesar esa consulta.',
         ];
+    }
+
+    public function executePatrullaDirecta($user, array $context, string $value): ?array
+    {
+        $busquedaNormalizada = $this->normalizarIdentificadorPatrulla($value);
+
+        if (strlen($busquedaNormalizada) < 3) {
+            return null;
+        }
+
+        $unidadId = $this->resolvePatrullaUnitIdForJson($user, $context, ['unidad_id' => null]);
+        $numeroNormalizado = $this->sqlIdentificadorPatrulla('numero_economico');
+        $placasNormalizadas = $this->sqlIdentificadorPatrulla('placas');
+        $query = Patrulla::query();
+
+        $this->applyUnitFilter($query, 'unidad_id', $unidadId);
+
+        $existe = $query->where(function ($q) use ($numeroNormalizado, $placasNormalizadas, $busquedaNormalizada) {
+            $q->whereRaw("{$numeroNormalizado} = ?", [$busquedaNormalizada])
+                ->orWhereRaw("{$placasNormalizadas} = ?", [$busquedaNormalizada])
+                ->orWhereRaw("{$numeroNormalizado} LIKE ?", ['%' . $busquedaNormalizada]);
+        })->exists();
+
+        return $existe ? $this->detallePatrullaReporte($unidadId, $value) : null;
     }
 
     public function executeQuickStat($user, array $context, string $action, string $period, array $filters = []): array
@@ -522,6 +557,40 @@ class WhatsAppQueryService
         }
 
         return $this->detallePersonalReporte($unidadId, $busqueda);
+    }
+
+    protected function detallePatrullaOpenAI($user, array $context, array $json): array
+    {
+        $unidadId = $this->resolvePatrullaUnitIdForJson($user, $context, $json);
+        $busqueda = trim((string) ($json['patrulla'] ?? ''));
+
+        if ($busqueda === '') {
+            $busqueda = trim((string) data_get($json, 'filtros.placa', ''));
+        }
+
+        return $this->detallePatrullaReporte($unidadId, $busqueda);
+    }
+
+    protected function resolvePatrullaUnitIdForJson($user, array $context, array $json): ?int
+    {
+        $requested = isset($json['unidad_id']) && $json['unidad_id'] !== null
+            ? (int) $json['unidad_id']
+            : null;
+
+        if ((int) ($user->unidad_id ?? 0) === 3) {
+            return $this->isValidUnidadId($requested) ? $requested : null;
+        }
+
+        return $this->resolveUnitIdFromContext($user, $context, $requested);
+    }
+
+    protected function resolvePatrullaUnitIdFromModule($user, array $context, string $module): ?int
+    {
+        if ((int) ($user->unidad_id ?? 0) === 3 && ($context['acceso_total'] ?? false) !== true) {
+            return null;
+        }
+
+        return $this->resolveUnitIdFromModule($user, $context, $module);
     }
 
     protected function topPuestasElementosOpenAI($user, array $context, array $json): array
@@ -1504,6 +1573,103 @@ class WhatsAppQueryService
         return $packet;
     }
 
+    protected function detallePatrullaReporte(?int $unidadId, string $busqueda): array
+    {
+        $busquedaOriginal = trim($busqueda);
+        $busquedaNormalizada = $this->normalizarIdentificadorPatrulla($busquedaOriginal);
+
+        if ($busquedaNormalizada === '') {
+            return [
+                'text' => 'Indica el número económico o las placas de la patrulla.',
+            ];
+        }
+
+        if (strlen($busquedaNormalizada) < 3) {
+            return [
+                'text' => 'Escribe al menos 3 caracteres del número económico o de las placas.',
+            ];
+        }
+
+        $numeroNormalizado = $this->sqlIdentificadorPatrulla('numero_economico');
+        $placasNormalizadas = $this->sqlIdentificadorPatrulla('placas');
+        $query = Patrulla::query()->with([
+            'unidad',
+            'turno',
+            'fotos',
+            'personal.unidad',
+            'usuarios',
+            'kilometrajes.usuario',
+            'ultimaBitacoraServicio.turno',
+            'ultimaBitacoraServicio.capturadoPor',
+            'ultimaEntregaRecepcion.entregaUsuario',
+            'ultimaEntregaRecepcion.recibeUsuario',
+        ]);
+
+        $this->applyUnitFilter($query, 'unidad_id', $unidadId);
+
+        $exactas = (clone $query)
+            ->where(function ($q) use ($numeroNormalizado, $placasNormalizadas, $busquedaNormalizada) {
+                $q->whereRaw("{$numeroNormalizado} = ?", [$busquedaNormalizada])
+                    ->orWhereRaw("{$placasNormalizadas} = ?", [$busquedaNormalizada]);
+            })
+            ->orderByRaw("CASE WHEN {$numeroNormalizado} = ? THEN 0 ELSE 1 END", [$busquedaNormalizada])
+            ->limit(6)
+            ->get();
+
+        $coincidencias = $exactas;
+
+        if ($coincidencias->isEmpty()) {
+            $coincidencias = (clone $query)
+                ->whereRaw("{$numeroNormalizado} LIKE ?", ['%' . $busquedaNormalizada])
+                ->orderBy('numero_economico')
+                ->limit(6)
+                ->get();
+        }
+
+        if ($coincidencias->isEmpty()) {
+            return [
+                'text' => 'No encontré una patrulla con número económico o placas "' . $busquedaOriginal . '" dentro de tu unidad.',
+            ];
+        }
+
+        if ($coincidencias->count() > 1) {
+            $lineas = $coincidencias->take(5)->map(function (Patrulla $patrulla) {
+                return implode(' | ', array_filter([
+                    'Económico ' . ($patrulla->numero_economico ?: 'S/N'),
+                    $patrulla->placas ? 'Placas ' . $patrulla->placas : null,
+                    optional($patrulla->unidad)->nombre ?: 'SIN UNIDAD',
+                ]));
+            })->all();
+
+            return [
+                'text' => $this->renderService->renderReporte(
+                    $unidadId,
+                    'Coincidencias de patrullas',
+                    'SIN PERIODO ESPECIFICADO',
+                    array_merge([
+                        'Encontré varias patrullas para "' . $busquedaOriginal . '".',
+                        'Escribe el número económico completo o las placas.',
+                    ], $lineas)
+                ),
+            ];
+        }
+
+        return $this->renderService->renderDetallePatrulla($coincidencias->first());
+    }
+
+    protected function normalizarIdentificadorPatrulla(string $valor): string
+    {
+        $valor = mb_strtoupper(trim($valor), 'UTF-8');
+        $valor = preg_replace('/^(?:PATRULLA|UNIDAD|ECONOMICO|ECONÓMICO|PLACAS?)\s*[:#-]?\s*/u', '', $valor);
+
+        return preg_replace('/[^A-Z0-9]/u', '', (string) $valor) ?: '';
+    }
+
+    protected function sqlIdentificadorPatrulla(string $columna): string
+    {
+        return "UPPER(REPLACE(REPLACE(REPLACE(REPLACE(COALESCE({$columna}, ''), '-', ''), ' ', ''), '.', ''), '/', ''))";
+    }
+
     protected function resumenPuestasPersonalCarreteras(Personal $personal): array
     {
         $objetivo = $this->personKeyPuesta($personal->nombre_completo);
@@ -1923,6 +2089,9 @@ class WhatsAppQueryService
         $json['filtros'] = $this->filtros($json);
         $json['persona'] = isset($json['persona']) && trim((string) $json['persona']) !== ''
             ? trim((string) $json['persona'])
+            : null;
+        $json['patrulla'] = isset($json['patrulla']) && trim((string) $json['patrulla']) !== ''
+            ? trim((string) $json['patrulla'])
             : null;
         $json['posicion'] = isset($json['posicion'])
             && is_numeric($json['posicion'])

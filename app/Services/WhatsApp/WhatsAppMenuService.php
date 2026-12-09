@@ -136,6 +136,18 @@ class WhatsAppMenuService
             ];
         }
 
+        // WhatsApp admite como máximo 10 renglones por lista. La consulta sigue
+        // disponible por texto libre en los módulos cuyo menú ya está completo.
+        if (count($rows) < 10) {
+            $rows[] = [
+                'id' => 'action:expediente_patrulla',
+                'title' => 'Expediente patrulla',
+                'description' => 'Económico, placas y datos',
+            ];
+        } else {
+            $text .= "\n\nTambién puedes escribir: información de la patrulla 3343.";
+        }
+
         return [
             'text' => "{$text}\n\nPuedes escribir MENÚ para reiniciar.",
             'interactive' => [
@@ -488,6 +500,7 @@ class WhatsAppMenuService
             'personal_armado' => ['key' => 'personal_armado', 'requires_param' => false],
             'personal_activo' => ['key' => 'personal_activo', 'requires_param' => false],
             'expediente_personal' => ['key' => 'expediente_personal', 'requires_param' => true, 'param_type' => 'personal'],
+            'expediente_patrulla' => ['key' => 'expediente_patrulla', 'requires_param' => true, 'param_type' => 'patrulla'],
             'actividades_hoy' => ['key' => 'actividades_hoy', 'requires_param' => false],
             'actividades_rango' => ['key' => 'actividades_rango', 'requires_param' => true, 'param_type' => 'rango_fechas'],
             'operativos_hoy' => ['key' => 'operativos_hoy', 'requires_param' => false],
@@ -556,6 +569,8 @@ class WhatsAppMenuService
             $text = "Escribe el tipo de operativo.\n\nEjemplo:\nCASCO";
         } elseif ($action === 'expediente_personal') {
             $text = "Escribe el nombre, número de empleado, CUP, CUIP, CURP o RFC.\n\nEjemplo:\nJuan Pérez";
+        } elseif ($action === 'expediente_patrulla') {
+            $text = "Escribe el número económico completo o abreviado, o las placas.\n\nEjemplos:\n26-3343\n3343\nABC-123-A";
         } elseif ($action === 'tarjeta_top_puestas') {
             $text = "Escribe la posición del elemento en el top, del 1 al 20.\n\nEjemplo:\n1";
         } elseif ($action === 'detalle_puesta') {

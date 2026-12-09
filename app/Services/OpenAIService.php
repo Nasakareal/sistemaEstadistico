@@ -92,6 +92,20 @@ class OpenAIService
             return $this->respuestaLocal('detalle_hecho', $unidadId, $id, $filtros);
         }
 
+        if ($this->esConsultaDetallePatrulla($texto)) {
+            $patrulla = $this->resolverBusquedaPatrullaLocal($mensajeOriginal);
+
+            if ($patrulla !== null) {
+                return $this->normalizarRespuesta([
+                    'accion' => 'detalle_patrulla',
+                    'unidad_id' => $unidadId,
+                    'id' => null,
+                    'patrulla' => $patrulla,
+                    'filtros' => $filtros,
+                ]);
+            }
+        }
+
         if ($this->contieneAlguno($texto, ['personal armado', 'armamento', 'elementos armados', 'relacion de personal armado', 'relacion armado'])) {
             return $this->respuestaLocal('personal_armado', $unidadId, null, $filtros);
         }
@@ -259,6 +273,7 @@ ACCIONES VÁLIDAS:
 - personal_armado
 - personal_activo
 - detalle_personal
+- detalle_patrulla
 - top_puestas_elementos
 - tarjeta_top_puestas
 - rendimiento_carreteras
@@ -283,6 +298,7 @@ ESTRUCTURA OBLIGATORIA:
   "unidad_id": null,
   "id": null,
   "persona": null,
+  "patrulla": null,
   "posicion": null,
   "filtros": {
     "fecha": null,
@@ -316,6 +332,7 @@ REGLAS DE ACCIÓN:
 - Si pide personal armado, relación de armamento o lista de elementos armados, usa personal_armado.
 - Si pide personal activo, usa personal_activo.
 - Si pide expediente, ficha, perfil, tarjeta, foto, patrulla o información de un elemento, usa detalle_personal y llena persona con el nombre, número de empleado, CUP, CUIP, CURP o RFC.
+- Si pide información, expediente, ficha, datos o a qué unidad pertenece una patrulla, usa detalle_patrulla y llena patrulla con su número económico completo o abreviado, o sus placas.
 - Si pide el top, ranking o elementos con más puestas a disposición, usa top_puestas_elementos.
 - Si pide la tarjeta, ficha o expediente de una posición del top de puestas a disposición, usa tarjeta_top_puestas y llena posicion con un número del 1 al 20.
 - Si pide rendimiento, productividad o desempeño operativo de Carreteras, usa rendimiento_carreteras y unidad_id = 4.
@@ -391,6 +408,9 @@ Respuesta: {"accion":"puestas_disposicion","unidad_id":null,"id":null,"persona":
 
 Usuario: dame el expediente del elemento Juan Pérez
 Respuesta: {"accion":"detalle_personal","unidad_id":null,"id":null,"persona":"Juan Pérez","filtros":{"fecha":null,"fecha_inicio":null,"fecha_fin":null,"hora_inicio":null,"hora_fin":null,"tipo_hecho":null,"situacion":null,"tipo_operativo":null,"tipo_puesta":null,"estatus":null,"municipio":null,"delegacion_id":null}}
+
+Usuario: dame la información de la patrulla 3343
+Respuesta: {"accion":"detalle_patrulla","unidad_id":null,"id":null,"persona":null,"patrulla":"3343","filtros":{"fecha":null,"fecha_inicio":null,"fecha_fin":null,"hora_inicio":null,"hora_fin":null,"tipo_hecho":null,"situacion":null,"tipo_operativo":null,"tipo_puesta":null,"estatus":null,"municipio":null,"delegacion_id":null}}
 
 Usuario: dame el top de elementos con más puestas a disposición este mes
 Respuesta: {"accion":"top_puestas_elementos","unidad_id":null,"id":null,"persona":null,"posicion":null,"filtros":{"fecha":null,"fecha_inicio":"{$inicioMes->toDateString()}","fecha_fin":"{$finMes->toDateString()}","hora_inicio":null,"hora_fin":null,"tipo_hecho":null,"situacion":null,"tipo_operativo":null,"tipo_puesta":null,"estatus":null,"municipio":null,"delegacion_id":null}}
@@ -476,6 +496,7 @@ PROMPT;
             'personal_armado',
             'personal_activo',
             'detalle_personal',
+            'detalle_patrulla',
             'top_puestas_elementos',
             'tarjeta_top_puestas',
             'rendimiento_carreteras',
@@ -535,6 +556,9 @@ PROMPT;
                 : null,
             'persona' => isset($decoded['persona']) && trim((string) $decoded['persona']) !== ''
                 ? trim((string) $decoded['persona'])
+                : null,
+            'patrulla' => isset($decoded['patrulla']) && trim((string) $decoded['patrulla']) !== ''
+                ? trim((string) $decoded['patrulla'])
                 : null,
             'posicion' => isset($decoded['posicion'])
                 && is_numeric($decoded['posicion'])
@@ -879,6 +903,31 @@ PROMPT;
         );
     }
 
+    protected function esConsultaDetallePatrulla(string $texto): bool
+    {
+        if ($this->contieneAlguno($texto, [
+            'patrulla',
+            'patrula',
+            'patruya',
+            'numero economico',
+            'economico',
+            'eco ',
+            'placa',
+            'unidad movil',
+            'unidad ',
+            'movil',
+            'economico de la unidad',
+            'a que unidad pertenece',
+            'de que unidad es',
+            'a que agrupamiento pertenece',
+            'de que agrupamiento es',
+        ])) {
+            return (bool) preg_match('/\d{2,}/u', $texto);
+        }
+
+        return false;
+    }
+
     protected function esConsultaTopPuestasElementos(string $texto): bool
     {
         $mencionaPuestas = $this->contieneAlguno($texto, [
@@ -976,6 +1025,56 @@ PROMPT;
         }
 
         return null;
+    }
+
+    protected function resolverBusquedaPatrullaLocal(string $mensaje): ?string
+    {
+        $mensaje = trim($mensaje);
+
+        if ($mensaje === '') {
+            return null;
+        }
+
+        $patrones = [
+            '/(?:a\s+qu[eé]\s+(?:unidad|agrupamiento)\s+pertenece|de\s+qu[eé]\s+(?:unidad|agrupamiento)\s+es)\s+(?:la|el)?\s*(.+)$/iu',
+            '/(?:n[uú]mero\s+econ[oó]mico|econ[oó]mico|eco\.?|placas?|radio\s*patrulla|patrulla|patrula|patruya|unidad\s+m[oó]vil|m[oó]vil|unidad)\s*(?:n[uú]mero|n[uú]m\.?|no\.?|#|:)?\s*(.+)$/iu',
+        ];
+
+        foreach ($patrones as $patron) {
+            if (preg_match($patron, $mensaje, $matches)) {
+                $identificador = $this->extraerIdentificadorPatrulla((string) $matches[1]);
+
+                if ($identificador !== null) {
+                    return $identificador;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    protected function extraerIdentificadorPatrulla(string $valor): ?string
+    {
+        $valor = trim($valor, " \t\n\r\0\x0B:;,.?!¿¡");
+        $partes = preg_split(
+            '/\b(?:por\s+favor|gracias|a\s+qu[eé]|de\s+qu[eé]|qu[eé]\s+unidad|qu[eé]\s+agrupamiento|pertenece|es\s+de|de\s+siniestros|de\s+delegaciones|de\s+carreteras|de\s+vialidades|de\s+seguridad\s+vial)\b/iu',
+            $valor,
+            2
+        );
+        $valor = trim((string) ($partes[0] ?? ''));
+
+        if (!preg_match(
+            '/(?:[A-Za-z]{1,5}[\s\-\/._]*)?\d[A-Za-z0-9]*(?:[\s\-\/._]+[A-Za-z0-9]{1,10}){0,2}/u',
+            $valor,
+            $matches
+        )) {
+            return null;
+        }
+
+        $identificador = trim((string) $matches[0], " \t\n\r\0\x0B:;,.?!¿¡");
+        $normalizado = preg_replace('/[^A-Za-z0-9]/u', '', $identificador) ?: '';
+
+        return strlen($normalizado) >= 3 ? $identificador : null;
     }
 
     protected function resolverFiltrosBusquedaHechosLocal(string $mensaje, string $texto): array

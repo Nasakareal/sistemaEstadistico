@@ -86,7 +86,7 @@ class ListaAsistenciaService
         $operativo = $personal
             ->filter(fn (Personal $elemento) => $this->debeAparecerEnOperativo($elemento, $fechaServicio, (int) $turnoActivo->id))
             ->map(fn (Personal $elemento) => $this->fila($elemento, $fechaServicio, 'operativo'))
-            ->sortBy('orden_nombre', SORT_NATURAL | SORT_FLAG_CASE)
+            ->sortBy(fn (array $fila) => $this->claveOrdenFila($fila), SORT_NATURAL | SORT_FLAG_CASE)
             ->values();
 
         $licencias = $personal
@@ -131,7 +131,11 @@ class ListaAsistenciaService
 
     protected function debeAparecerEnOperativo(Personal $personal, Carbon $fecha, int $turnoActivoId): bool
     {
-        if ($this->esTurnoLicencias($personal) || $this->esSubdirectorFirmante($personal)) {
+        if (
+            $this->esTurnoLicencias($personal)
+            || $this->esSubdirectorFirmante($personal)
+            || $this->esTurnoAdministrativo($personal)
+        ) {
             return false;
         }
 
@@ -216,6 +220,14 @@ class ListaAsistenciaService
         return Str::contains($nombre, 'LICENCIAS') || Str::contains($slug, 'LICENCIAS');
     }
 
+    protected function esTurnoAdministrativo(Personal $personal): bool
+    {
+        $nombre = Str::upper(Str::ascii(trim((string) optional($personal->turno)->nombre)));
+        $slug = Str::upper(Str::ascii(trim((string) optional($personal->turno)->slug)));
+
+        return Str::contains($nombre, 'ADMINISTRATIVO') || Str::contains($slug, 'ADMINISTRATIVO');
+    }
+
     protected function tieneRol(Personal $personal, string $rol): bool
     {
         $esperado = Str::upper(Str::ascii($rol));
@@ -230,6 +242,13 @@ class ListaAsistenciaService
     {
         return $this->tieneRol($personal, 'Subdirector')
             || Str::contains(Str::upper(Str::ascii((string) $personal->puesto)), 'SUBDIRECTOR');
+    }
+
+    protected function claveOrdenFila(array $fila): string
+    {
+        $prioridad = ($fila['servicio'] ?? '') === 'COMANDANTE DE TURNO' ? 0 : 1;
+
+        return sprintf('%d-%s', $prioridad, (string) ($fila['orden_nombre'] ?? $fila['nombre'] ?? ''));
     }
 
     protected function etiquetaEstado(string $estado): string

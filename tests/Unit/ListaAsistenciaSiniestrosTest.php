@@ -48,7 +48,7 @@ class ListaAsistenciaSiniestrosTest extends TestCase
         $this->assertStringContainsString("10:00 p. m.", $screen);
     }
 
-    public function test_incluye_subdirector_administrativos_y_personal_sin_turno_en_dia_laborable(): void
+    public function test_incluye_turno_subdirector_y_personal_sin_turno_pero_excluye_turno_administrativo(): void
     {
         $service = new ListaAsistenciaService(new TurnoService(), new EstadoFuerzaService());
         $method = (new ReflectionClass($service))->getMethod('debeAparecerEnOperativo');
@@ -56,8 +56,26 @@ class ListaAsistenciaSiniestrosTest extends TestCase
         $fecha = Carbon::parse('2026-12-09', 'America/Mexico_City');
 
         $this->assertTrue($method->invoke($service, $this->personalConTurno('SUBDIRECTOR', 'SIEMPRE'), $fecha, 2));
-        $this->assertTrue($method->invoke($service, $this->personalConTurno('ADMINISTRATIVO L-V', 'LUN_VIE'), $fecha, 2));
+        $this->assertFalse($method->invoke($service, $this->personalConTurno('ADMINISTRATIVO L-V', 'LUN_VIE'), $fecha, 2));
         $this->assertTrue($method->invoke($service, $this->personalSinTurno(), $fecha, 2));
+    }
+
+    public function test_comandante_se_ordena_antes_que_el_resto_del_personal(): void
+    {
+        $service = new ListaAsistenciaService(new TurnoService(), new EstadoFuerzaService());
+        $method = (new ReflectionClass($service))->getMethod('claveOrdenFila');
+        $method->setAccessible(true);
+
+        $comandante = $method->invoke($service, [
+            'servicio' => 'COMANDANTE DE TURNO',
+            'orden_nombre' => 'MORALES PEREZ JORGE',
+        ]);
+        $primerApellido = $method->invoke($service, [
+            'servicio' => 'DE RECORRIDO',
+            'orden_nombre' => 'ABADO HERNANDEZ ALONSO',
+        ]);
+
+        $this->assertLessThan(0, strnatcasecmp($comandante, $primerApellido));
     }
 
     public function test_no_incluye_el_turno_24x24_que_esta_franco(): void

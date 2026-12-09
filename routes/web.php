@@ -1052,6 +1052,13 @@ Route::prefix('admin/settings')->middleware('can:ver configuraciones')->group(fu
 
     Route::prefix('estadisticas-siniestros')->group(function () {
         Route::get('/', [EstadisticasSiniestrosSettingsController::class, 'index'])->name('settings.estadisticas_siniestros.index');
+        Route::get('/lista-asistencia', [EstadisticasSiniestrosSettingsController::class, 'listaAsistencia'])
+            ->name('settings.estadisticas_siniestros.lista_asistencia');
+        Route::post('/lista-asistencia/regenerar', [EstadisticasSiniestrosSettingsController::class, 'regenerarListaAsistencia'])
+            ->name('settings.estadisticas_siniestros.lista_asistencia.regenerar');
+        Route::get('/lista-asistencia/descargar/{fecha}', [EstadisticasSiniestrosSettingsController::class, 'descargarListaAsistencia'])
+            ->where('fecha', '\\d{4}-\\d{2}-\\d{2}')
+            ->name('settings.estadisticas_siniestros.lista_asistencia.descargar');
         Route::get('/parte-novedades', [EstadisticasSiniestrosSettingsController::class, 'parteNovedades'])->name('settings.estadisticas_siniestros.parte_novedades');
         Route::get('/parte-novedades/descargar/{fecha}', [EstadisticasSiniestrosSettingsController::class, 'descargarParteNovedades'])->name('settings.estadisticas_siniestros.parte_novedades.descargar');
         Route::get('/bitacora', [EstadisticasSiniestrosSettingsController::class, 'bitacora'])->name('settings.estadisticas_siniestros.bitacora');

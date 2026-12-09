@@ -26,6 +26,21 @@
 
         <div class="col-md-3 col-sm-6 col-12">
             <div class="sv-card">
+                <div class="sv-card__icon bg-danger">
+                    <i class="fa-solid fa-clipboard-check"></i>
+                </div>
+                <div class="sv-card__body">
+                    <div class="sv-card__title">Lista de Asistencia</div>
+                    <div class="sv-card__desc">Consulta, descarga y regeneración del rol diario de servicio.</div>
+                    <a href="{{ route('settings.estadisticas_siniestros.lista_asistencia') }}" class="btn sv-btn">
+                        <i class="fas fa-arrow-right"></i> Acceder
+                    </a>
+                </div>
+            </div>
+        </div>
+
+        <div class="col-md-3 col-sm-6 col-12">
+            <div class="sv-card">
                 <div class="sv-card__icon bg-warning">
                     <i class="fa-solid fa-file-word"></i>
                 </div>

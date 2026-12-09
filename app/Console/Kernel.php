@@ -95,6 +95,11 @@ class Kernel extends ConsoleKernel
             ->dailyAt(substr(config('cortes.hora_corte', '18:00:00'), 0, 5))
             ->withoutOverlapping();
 
+        $schedule->command('siniestros:generar-lista-asistencia')
+            ->timezone($timezone)
+            ->dailyAt(substr((string) config('cortes.hora_lista_asistencia_siniestros', '22:00:00'), 0, 5))
+            ->withoutOverlapping();
+
         $schedule->command('actividades:fotos-migrar-blob')
             ->timezone($timezone)
             ->dailyAt('05:00')

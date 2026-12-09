@@ -7,6 +7,7 @@ use App\Models\User;
 use App\Services\EstadoFuerzaService;
 use App\Services\TurnoService;
 use App\Services\ActividadInformeService;
+use App\Services\Siniestros\ListaAsistenciaService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Response;
@@ -22,20 +23,83 @@ class EstadisticasSiniestrosSettingsController extends Controller
     protected TurnoService $turnoService;
     protected EstadoFuerzaService $estadoFuerzaService;
     protected ActividadInformeService $actividadInformeService;
+    protected ListaAsistenciaService $listaAsistenciaService;
 
     public function __construct(
         TurnoService $turnoService,
         EstadoFuerzaService $estadoFuerzaService,
-        ActividadInformeService $actividadInformeService
+        ActividadInformeService $actividadInformeService,
+        ListaAsistenciaService $listaAsistenciaService
     ) {
         $this->turnoService = $turnoService;
         $this->estadoFuerzaService = $estadoFuerzaService;
         $this->actividadInformeService = $actividadInformeService;
+        $this->listaAsistenciaService = $listaAsistenciaService;
     }
 
     public function index()
     {
         return view('admin.settings.estadisticas_siniestros.index');
+    }
+
+    public function listaAsistencia()
+    {
+        $disk = Storage::disk('local');
+        $directorio = $this->listaAsistenciaService->directorio();
+        $disk->makeDirectory($directorio);
+
+        $listas = collect($disk->files($directorio))
+            ->filter(fn (string $archivo) => preg_match('/lista_asistencia_\d{4}-\d{2}-\d{2}\.pdf$/', basename($archivo)))
+            ->map(function (string $archivo) use ($disk) {
+                preg_match('/lista_asistencia_(\d{4}-\d{2}-\d{2})\.pdf$/', basename($archivo), $matches);
+                $fecha = $matches[1] ?? null;
+
+                return [
+                    'archivo' => basename($archivo),
+                    'fecha' => $fecha,
+                    'generado_en' => $disk->lastModified($archivo),
+                    'url_descarga' => $fecha
+                        ? route('settings.estadisticas_siniestros.lista_asistencia.descargar', $fecha)
+                        : null,
+                ];
+            })
+            ->filter(fn (array $item) => !empty($item['fecha']))
+            ->sortByDesc('fecha')
+            ->values();
+
+        return view('admin.settings.estadisticas_siniestros.lista_asistencia.index', [
+            'listas' => $listas,
+            'fechaSugerida' => now('America/Mexico_City')->addDay()->toDateString(),
+        ]);
+    }
+
+    public function regenerarListaAsistencia(Request $request)
+    {
+        $this->abortIfSeguridadVialSoloLectura();
+
+        $data = $request->validate([
+            'fecha' => ['required', 'date_format:Y-m-d'],
+        ]);
+
+        $this->listaAsistenciaService->generar($data['fecha']);
+
+        return redirect()
+            ->route('settings.estadisticas_siniestros.lista_asistencia')
+            ->with('success', 'Lista de asistencia generada nuevamente con la información actualizada.');
+    }
+
+    public function descargarListaAsistencia(string $fecha)
+    {
+        abort_unless(preg_match('/^\d{4}-\d{2}-\d{2}$/', $fecha), 404);
+
+        $ruta = $this->listaAsistenciaService->rutaRelativa($fecha);
+        abort_unless(Storage::disk('local')->exists($ruta), 404);
+
+        return Storage::disk('local')->download(
+            $ruta,
+            'lista_asistencia_' . $fecha . '.pdf',
+            ['Content-Type' => 'application/pdf']
+        );
     }
 
     public function parteNovedades()

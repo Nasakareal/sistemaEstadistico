@@ -516,11 +516,13 @@ class VehiculoController extends Controller
                 $request->all(),
                 [
                     'numero_inventario_grua' => 'required|string|max:100',
-                    'foto_inventario_grua' => 'nullable|image|mimes:jpg,jpeg,png,webp|max:4096',
+                    'foto_inventario_grua' => 'nullable|image|mimes:jpg,jpeg,png,webp,gif,bmp|max:6144',
                 ],
                 [
                     'numero_inventario_grua.required' => 'Debes capturar el número de inventario.',
                     'foto_inventario_grua.image' => 'Debe ser una imagen válida.',
+                    'foto_inventario_grua.mimes' => 'La foto debe estar en formato JPG, PNG, WEBP, GIF o BMP.',
+                    'foto_inventario_grua.max' => 'La foto del inventario no debe superar los 6 MB.',
                 ]
             );
 
@@ -559,6 +561,8 @@ class VehiculoController extends Controller
             });
 
         } catch (Throwable $e) {
+            report($e);
+
             return $this->fail('Error al guardar inventario de grúa.', 500);
         }
     }

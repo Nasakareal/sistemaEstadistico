@@ -133,6 +133,10 @@ class ActividadController extends Controller
               ->orderByDesc('id');
 
         $actividades = $query->paginate($perPage);
+        $principalService = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+        $actividades->getCollection()->each(function (Actividad $actividad) use ($principalService) {
+            $actividad->forceFill($principalService->legacyProjection($actividad));
+        });
 
         return response()->json([
             'ok' => true,
@@ -456,6 +460,10 @@ class ActividadController extends Controller
                     'foto_nombre_original' => $fotoNombreOriginal,
                     'foto_hash' => $fotoHash,
                     'foto_thumbnail_path' => $fotoThumbnailPath,
+                    'foto_blob_estado' => 'pending',
+                    'foto_local_estado' => 'pending',
+                    'foto_thumbnail_blob_estado' => $fotoThumbnailPath ? 'pending' : 'referenced',
+                    'foto_thumbnail_local_estado' => $fotoThumbnailPath ? 'pending' : 'absent',
                     'orden' => $orden,
                     'created_by' => $user->id,
                     'updated_by' => $user->id,
@@ -470,15 +478,9 @@ class ActividadController extends Controller
                 ->first();
 
             if ($fotoPrincipal) {
-                $actividad->update([
-                    'foto_path' => $fotoPrincipal->foto_path,
-                    'foto_thumbnail_path' => $fotoPrincipal->foto_thumbnail_path,
-                    'foto_archivo_zip_path' => null,
-                    'foto_archivada_at' => null,
-                    'foto_eliminada_at' => null,
-                    'foto_nombre_original' => $fotoPrincipal->foto_nombre_original,
-                    'foto_hash' => $fotoPrincipal->foto_hash,
-                ]);
+                $principalService = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+                $fotoPrincipal = $principalService->ensurePrincipal($actividad) ?: $fotoPrincipal;
+                $principalService->syncLegacyMirror($actividad, $fotoPrincipal);
             }
 
             foreach (($validated['vehiculos'] ?? []) as $vehiculoData) {
@@ -731,6 +733,7 @@ class ActividadController extends Controller
         $fomentoManager = app(FomentoCulturaVialDetalleManager::class);
 
         return DB::transaction(function () use ($request, $validated, $actividad, $user, $tz, $detenidosAntes, $puedeCapturarFechaHora, $puedeEscribirNombre, $fomentoManager, $conduceSync, $infraccionesCorralon) {
+            $actividad = Actividad::query()->lockForUpdate()->findOrFail($actividad->id);
             $fotoIdsEliminar = collect($request->input('eliminar_fotos', []))
                 ->map(function ($id) {
                     return (int) $id;
@@ -762,7 +765,8 @@ class ActividadController extends Controller
                 })
                 ->count();
 
-            $tieneFotoLegacy = $actividad->fotosTodas()->count() === 0
+            $tieneFotoLegacy = (string) config('actividad_fotos.consolidation.read_mode', 'hybrid') !== 'canonical'
+                && $actividad->fotosTodas()->count() === 0
                 && !empty($actividad->foto_path)
                 && empty($actividad->foto_eliminada_at);
 
@@ -873,18 +877,14 @@ class ActividadController extends Controller
                     ->get();
 
                 foreach ($fotosEliminar as $fotoEliminar) {
-                    if (!empty($fotoEliminar->foto_path) && Storage::disk('public')->exists($fotoEliminar->foto_path)) {
-                        Storage::disk('public')->delete($fotoEliminar->foto_path);
-                    }
-
-                    if (!empty($fotoEliminar->foto_thumbnail_path) && Storage::disk('public')->exists($fotoEliminar->foto_thumbnail_path)) {
-                        Storage::disk('public')->delete($fotoEliminar->foto_thumbnail_path);
-                    }
-
                     $fotoEliminar->update([
                         'foto_eliminada_at' => now($tz),
                         'updated_by' => $user->id,
                     ]);
+                    DB::afterCommit(function () use ($fotoEliminar) {
+                        app(\App\Services\Fotos\ActividadFotoLocalDeletionService::class)
+                            ->deletePhoto($fotoEliminar);
+                    });
                 }
             }
 
@@ -913,6 +913,10 @@ class ActividadController extends Controller
                         'foto_nombre_original' => $file->getClientOriginalName(),
                         'foto_hash' => $fotoHash,
                         'foto_thumbnail_path' => $fotoThumbnailPath,
+                        'foto_blob_estado' => 'pending',
+                        'foto_local_estado' => 'pending',
+                        'foto_thumbnail_blob_estado' => $fotoThumbnailPath ? 'pending' : 'referenced',
+                        'foto_thumbnail_local_estado' => $fotoThumbnailPath ? 'pending' : 'absent',
                         'orden' => $orden,
                         'created_by' => $user->id,
                         'updated_by' => $user->id,
@@ -983,14 +987,12 @@ class ActividadController extends Controller
         }
 
         return DB::transaction(function () use ($actividad) {
-
-            if (!empty($actividad->foto_path) && Storage::disk('public')->exists($actividad->foto_path)) {
-                Storage::disk('public')->delete($actividad->foto_path);
-            }
-
-            if (!empty($actividad->foto_thumbnail_path) && Storage::disk('public')->exists($actividad->foto_thumbnail_path)) {
-                Storage::disk('public')->delete($actividad->foto_thumbnail_path);
-            }
+            $actividad = Actividad::query()->lockForUpdate()->findOrFail($actividad->id);
+            $actividad->load('fotosTodas');
+            DB::afterCommit(function () use ($actividad) {
+                app(\App\Services\Fotos\ActividadFotoLocalDeletionService::class)
+                    ->deleteForActivity($actividad);
+            });
 
             $actividad->delete();
 
@@ -1270,7 +1272,9 @@ class ActividadController extends Controller
 
         $fotoActividad = $actividad->foto_thumbnail_path ?: $actividad->foto_path ?: $actividad->foto_thumbnail_blob_path ?: $actividad->foto_blob_path;
 
-        if ($fotos->isEmpty() && $fotoActividad) {
+        if ($fotos->isEmpty()
+            && (string) config('actividad_fotos.consolidation.read_mode', 'hybrid') !== 'canonical'
+            && $fotoActividad) {
             $fotos = collect([route('actividades.fotos.principal_archivo', [$actividad->id, 'thumbnail'])]);
         }
 
@@ -1401,41 +1405,24 @@ class ActividadController extends Controller
 
     private function sincronizarFotoPrincipal(Actividad $actividad): void
     {
-        $fotoPrincipal = $actividad->fotosTodas()
-            ->whereNull('foto_archivada_at')
-            ->whereNull('foto_eliminada_at')
-            ->orderBy('orden')
-            ->orderBy('id')
-            ->first();
-
-        $fotoArchivada = $fotoPrincipal
-            ? null
-            : $actividad->fotos()
-                ->orderBy('orden')
-                ->orderBy('id')
-                ->first();
-
-        $fotoReferencia = $fotoPrincipal ?: $fotoArchivada;
-
-        $actividad->update([
-            'foto_path' => optional($fotoPrincipal)->foto_path,
-            'foto_thumbnail_path' => optional($fotoReferencia)->foto_thumbnail_path,
-            'foto_archivo_zip_path' => $fotoPrincipal ? null : optional($fotoArchivada)->foto_archivo_zip_path,
-            'foto_archivada_at' => $fotoPrincipal ? null : optional($fotoArchivada)->foto_archivada_at,
-            'foto_eliminada_at' => null,
-            'foto_nombre_original' => optional($fotoReferencia)->foto_nombre_original,
-            'foto_hash' => optional($fotoReferencia)->foto_hash,
-        ]);
-
-        $actividad->refresh();
+        $service = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+        $service->syncLegacyMirror($actividad, $service->ensurePrincipal($actividad));
+        $actividad->refresh()->load('fotosTodas');
     }
 
     private function withFotoUrls(Actividad $actividad): array
     {
         $actividad->loadMissing(
+            'fotos',
             'creador:id,unidad_id',
             'conduceLegalidadCaptura.operativo',
             'conduceLegalidadCaptura.fundamentos.infraccion'
+        );
+
+        // Conserva exactamente las claves legacy del contrato móvil, pero sus
+        // valores provienen de la fuente canónica.
+        $actividad->forceFill(
+            app(\App\Services\Fotos\ActividadFotoPrincipalService::class)->legacyProjection($actividad)
         );
 
         $data = $actividad->toArray();

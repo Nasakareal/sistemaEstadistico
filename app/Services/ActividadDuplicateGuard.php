@@ -188,7 +188,8 @@ class ActividadDuplicateGuard
 
     private function activityHasAnyPhotoHash(Actividad $actividad, array $fotoHashes): bool
     {
-        if ($actividad->foto_hash && in_array($actividad->foto_hash, $fotoHashes, true)) {
+        if ((string) config('actividad_fotos.consolidation.read_mode', 'hybrid') !== 'canonical'
+            && $actividad->foto_hash && in_array($actividad->foto_hash, $fotoHashes, true)) {
             return true;
         }
 

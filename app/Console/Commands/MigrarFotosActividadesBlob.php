@@ -5,479 +5,455 @@ namespace App\Console\Commands;
 use App\Models\Actividad;
 use App\Models\ActividadFoto;
 use App\Services\Fotos\ActividadFotoBlobStorage;
-use Carbon\Carbon;
+use App\Services\Fotos\ActividadFotoPipelineLock;
+use App\Services\Fotos\ActividadFotoResourceGuard;
+use App\Services\Fotos\ActividadFotoRunMetrics;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use ZipArchive;
 
 class MigrarFotosActividadesBlob extends Command
 {
     protected $signature = 'actividades:fotos-migrar-blob
-        {--dry-run : Solo reporta, sin subir ni actualizar base de datos}
-        {--limit=0 : Maximo de registros de actividad_fotos a revisar; 0 revisa todos}
-        {--mostrar=30 : Maximo de rutas a mostrar en pantalla}
-        {--sin-zips : No intenta recuperar originales desde ZIPs archivados}';
+        {--dry-run : Solo reporta; no sube, no repara metadata y no actualiza MySQL}
+        {--limit= : Maximo total de originales y miniaturas a procesar}
+        {--max-seconds= : Tiempo maximo de trabajo}
+        {--memory-mb= : Memoria maxima aproximada}
+        {--mostrar=30 : Maximo de rutas a mostrar}
+        {--sin-zips : No intenta recuperar originales desde ZIPs archivados}
+        {--sin-lock : Uso interno del orquestador que ya posee el candado compartido}';
 
-    protected $description = 'Copia fotos de actividades al contenedor fotos/actividades de Azure sin borrar archivos locales.';
+    protected $description = 'Migra incrementalmente fotos de actividades a Azure y verifica tamaño/SHA-256.';
 
-    private array $existsCache = [];
-    private bool $zipWarningShown = false;
+    private int $mostradas = 0;
+    private int $mostrar = 30;
 
-    public function handle(ActividadFotoBlobStorage $storage): int
+    public function handle(ActividadFotoBlobStorage $storage, ActividadFotoPipelineLock $pipelineLock): int
     {
         @set_time_limit(0);
 
-        $dryRun = (bool) $this->option('dry-run');
-        $limit = max(0, (int) $this->option('limit'));
-        $mostrar = max(0, (int) $this->option('mostrar'));
-        $incluirZips = !(bool) $this->option('sin-zips');
-        $azureActivo = $storage->usesAzure();
-        $blobColumnsReady = $this->blobColumnsReady();
-        $ahora = Carbon::now(config('app.timezone', 'America/Mexico_City'));
-
-        if (!$blobColumnsReady) {
-            $this->warn('Faltan columnas Blob en actividades/actividad_fotos. Ejecuta php artisan migrate antes de subir.');
-
-            if (!$dryRun) {
-                return self::FAILURE;
-            }
+        if ((bool) $this->option('sin-lock')) {
+            return $this->executeMigration($storage);
         }
 
-        if (!$azureActivo) {
-            $this->warn('Azure fotos no esta activo. Configura AZURE_STORAGE_FOTOS_ENABLED=true para subir al contenedor fotos.');
-
-            if (!$dryRun) {
-                return self::FAILURE;
-            }
-        }
-
-        $stats = $this->emptyStats($dryRun, $azureActivo, $incluirZips);
-        $mostradas = 0;
-        $procesadas = 0;
-
-        ActividadFoto::query()
-            ->with('actividad')
-            ->whereNotNull('foto_path')
-            ->where('foto_path', '<>', '')
-            ->whereNull('foto_eliminada_at')
-            ->orderBy('id')
-            ->chunkById(100, function ($fotos) use ($storage, $dryRun, $limit, $mostrar, $incluirZips, $ahora, &$stats, &$mostradas, &$procesadas) {
-                foreach ($fotos as $foto) {
-                    if ($limit > 0 && $procesadas >= $limit) {
-                        return false;
-                    }
-
-                    $procesadas++;
-
-                    if (!$foto->actividad) {
-                        $stats['errores'][] = 'Foto #' . $foto->id . ' no tiene actividad relacionada.';
-                        continue;
-                    }
-
-                    $this->procesarFoto(
-                        $storage,
-                        $foto->actividad,
-                        $foto,
-                        $dryRun,
-                        $incluirZips,
-                        $ahora,
-                        $stats,
-                        $mostradas,
-                        $mostrar
-                    );
-                }
-
-                return true;
-            });
-
-        if ($blobColumnsReady) {
-            $this->procesarPrincipalesLegacy($storage, $dryRun, $ahora, $stats, $mostradas, $mostrar);
-        }
-
-        $this->imprimirStats($stats);
-
-        return empty($stats['errores']) ? self::SUCCESS : self::FAILURE;
-    }
-
-    private function procesarFoto(
-        ActividadFotoBlobStorage $storage,
-        Actividad $actividad,
-        ActividadFoto $foto,
-        bool $dryRun,
-        bool $incluirZips,
-        Carbon $ahora,
-        array &$stats,
-        int &$mostradas,
-        int $mostrar
-    ): void {
-        $dirty = false;
-        $originalTarget = $foto->foto_blob_path
-            ?: $storage->makeBlobPath($actividad, $foto, (string) $foto->foto_path, 'original');
-
-        $original = $this->copiarReferencia(
-            $storage,
-            (string) $foto->foto_path,
-            $originalTarget,
-            'originales',
-            $actividad,
-            $foto,
-            (string) $foto->foto_archivo_zip_path,
-            $dryRun,
-            $incluirZips,
-            $stats,
-            $mostradas,
-            $mostrar
-        );
-
-        if ($this->resultadoTieneBlob($original) && !$dryRun) {
-            $foto->foto_blob_path = $originalTarget;
-            $foto->foto_blob_copiada_at = $ahora;
-            $dirty = true;
-        }
-
-        $thumbnailTarget = null;
-        $thumbnail = ['status' => 'empty'];
-
-        if (!empty($foto->foto_thumbnail_path)) {
-            $thumbnailTarget = $foto->foto_thumbnail_blob_path
-                ?: $storage->makeBlobPath($actividad, $foto, (string) $foto->foto_thumbnail_path, 'thumbnail');
-
-            $thumbnail = $this->copiarReferencia(
-                $storage,
-                (string) $foto->foto_thumbnail_path,
-                $thumbnailTarget,
-                'thumbnails',
-                $actividad,
-                $foto,
-                null,
-                $dryRun,
-                false,
-                $stats,
-                $mostradas,
-                $mostrar
-            );
-
-            if ($this->resultadoTieneBlob($thumbnail) && !$dryRun) {
-                $foto->foto_thumbnail_blob_path = $thumbnailTarget;
-                $dirty = true;
-            }
-        }
-
-        if ($dirty) {
-            $foto->save();
-        }
-
-        if (!$dryRun) {
-            $this->actualizarActividadPrincipal($actividad, $foto, $original, $originalTarget, $thumbnail, $thumbnailTarget, $ahora);
-        }
-    }
-
-    private function procesarPrincipalesLegacy(
-        ActividadFotoBlobStorage $storage,
-        bool $dryRun,
-        Carbon $ahora,
-        array &$stats,
-        int &$mostradas,
-        int $mostrar
-    ): void {
-        Actividad::query()
-            ->whereNotNull('foto_path')
-            ->where('foto_path', '<>', '')
-            ->whereNull('foto_blob_path')
-            ->whereNull('foto_eliminada_at')
-            ->orderBy('id')
-            ->chunkById(100, function ($actividades) use ($storage, $dryRun, $ahora, &$stats, &$mostradas, $mostrar) {
-                foreach ($actividades as $actividad) {
-                    $target = $storage->makeBlobPath($actividad, null, (string) $actividad->foto_path, 'original');
-                    $resultado = $this->copiarReferencia(
-                        $storage,
-                        (string) $actividad->foto_path,
-                        $target,
-                        'principales_legacy',
-                        $actividad,
-                        null,
-                        (string) $actividad->foto_archivo_zip_path,
-                        $dryRun,
-                        true,
-                        $stats,
-                        $mostradas,
-                        $mostrar
-                    );
-
-                    if ($this->resultadoTieneBlob($resultado) && !$dryRun) {
-                        $actividad->foto_blob_path = $target;
-                        $actividad->foto_blob_copiada_at = $ahora;
-                        $actividad->save();
-                    }
-                }
-
-                return true;
-            });
-    }
-
-    private function copiarReferencia(
-        ActividadFotoBlobStorage $storage,
-        string $sourcePath,
-        string $targetPath,
-        string $bucket,
-        Actividad $actividad,
-        ?ActividadFoto $foto,
-        ?string $zipPath,
-        bool $dryRun,
-        bool $incluirZip,
-        array &$stats,
-        int &$mostradas,
-        int $mostrar
-    ): array {
-        $sourcePath = $storage->normalizeLocalPath($sourcePath);
-        $targetPath = $storage->normalizeBlobPath($targetPath);
-        $stats[$bucket . '_revisadas']++;
-
-        if ($sourcePath === '' || $targetPath === '') {
-            $stats[$bucket . '_faltantes']++;
-            return ['status' => 'empty'];
+        $lock = $pipelineLock->acquire();
+        if ($lock === null) {
+            $this->warn('Pipeline de fotos ocupado; no se inició otra migración.');
+            return self::FAILURE;
         }
 
         try {
-            if ($storage->usesAzure() && $this->blobExists($storage, $targetPath)) {
-                $stats[$bucket . '_ya_en_blob']++;
-                return ['status' => 'already', 'target' => $targetPath];
-            }
-
-            $disk = Storage::disk('public');
-
-            if ($disk->exists($sourcePath)) {
-                if ($dryRun) {
-                    $stats[$bucket . '_por_subir']++;
-                    $this->mostrarRuta('Subiria local', $sourcePath, $targetPath, $mostradas, $mostrar);
-                    return ['status' => 'would_upload_local', 'target' => $targetPath];
-                }
-
-                $storage->putPublicFile($sourcePath, $targetPath);
-                $this->existsCache[$targetPath] = true;
-                $stats[$bucket . '_subidas']++;
-                $stats[$bucket . '_desde_local']++;
-                return ['status' => 'uploaded_local', 'target' => $targetPath];
-            }
-
-            if ($incluirZip && $zipPath) {
-                $zipResult = $this->subirDesdeZip($storage, $actividad, $foto, $zipPath, $targetPath, $dryRun);
-
-                if ($zipResult['ok']) {
-                    if ($dryRun) {
-                        $stats[$bucket . '_por_subir']++;
-                        $this->mostrarRuta('Subiria ZIP', $zipPath, $targetPath, $mostradas, $mostrar);
-                        return ['status' => 'would_upload_zip', 'target' => $targetPath];
-                    }
-
-                    $stats[$bucket . '_subidas']++;
-                    $stats[$bucket . '_desde_zip']++;
-                    $this->existsCache[$targetPath] = true;
-                    return ['status' => 'uploaded_zip', 'target' => $targetPath];
-                }
-            }
-
-            $stats[$bucket . '_faltantes']++;
-            $this->mostrarRuta('Falta', $sourcePath, $targetPath, $mostradas, $mostrar);
-            return ['status' => 'missing'];
-        } catch (\Throwable $e) {
-            $stats['errores'][] = $sourcePath . ': ' . $e->getMessage();
-            return ['status' => 'error'];
+            return $this->executeMigration($storage);
+        } finally {
+            $lock->release();
         }
     }
 
-    private function subirDesdeZip(
-        ActividadFotoBlobStorage $storage,
-        Actividad $actividad,
-        ?ActividadFoto $foto,
-        string $zipPath,
-        string $targetPath,
-        bool $dryRun
-    ): array {
-        if (!class_exists(ZipArchive::class)) {
-            if (!$this->zipWarningShown) {
-                $this->zipWarningShown = true;
-                $this->warn('ZipArchive no esta disponible; no se pueden recuperar originales desde ZIP.');
-            }
-
-            return ['ok' => false];
+    private function executeMigration(ActividadFotoBlobStorage $storage): int
+    {
+        if (!$this->pipelineColumnsReady()) {
+            $this->error('Faltan columnas del pipeline incremental. Ejecuta primero las migraciones aditivas.');
+            return self::FAILURE;
+        }
+        if (!$storage->usesAzure()) {
+            $this->error('Azure fotos no está activo; no se realizó ningún cambio.');
+            return self::FAILURE;
         }
 
-        $zipPath = $storage->normalizeLocalPath($zipPath);
-        $disk = Storage::disk('public');
+        $dryRun = (bool) $this->option('dry-run');
+        $configuredLimit = (int) config('actividad_fotos.pipeline.limit', 500);
+        $limit = max(1, (int) ($this->option('limit') ?? $configuredLimit));
+        $maxSeconds = max(1, (int) ($this->option('max-seconds') ?: config('actividad_fotos.pipeline.max_seconds', 600)));
+        $memoryMb = max(16, (int) ($this->option('memory-mb') ?: config('actividad_fotos.pipeline.memory_mb', 256)));
+        $this->mostrar = max(0, (int) $this->option('mostrar'));
+        $guard = new ActividadFotoResourceGuard($maxSeconds, $memoryMb);
+        $metrics = new ActividadFotoRunMetrics();
+        $storage->resetMetrics();
 
+        $queues = [
+            [ActividadFoto::class, 'original'],
+            [ActividadFoto::class, 'thumbnail'],
+        ];
+        if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+            $queues[] = [Actividad::class, 'original'];
+            $queues[] = [Actividad::class, 'thumbnail'];
+        }
+        $base = intdiv($limit, count($queues));
+        $remainder = $limit % count($queues);
+        $errors = 0;
+
+        foreach ($queues as $index => [$modelClass, $kind]) {
+            if ($guard->shouldStop()) {
+                $metrics->set('resource_limit_reached', true);
+                break;
+            }
+            $slot = $base + ($index < $remainder ? 1 : 0);
+            if ($slot <= 0) {
+                continue;
+            }
+            $errors += $this->processQueue(
+                $modelClass,
+                $kind,
+                $slot,
+                $storage,
+                $guard,
+                $metrics,
+                $dryRun,
+                !(bool) $this->option('sin-zips')
+            );
+        }
+
+        $result = $metrics->finish($this->getName(), $storage->metrics());
+        $this->line('METRICAS_JSON=' . json_encode($result, JSON_UNESCAPED_SLASHES));
+        $this->info(sprintf(
+            'Procesadas: %d; verificadas: %d; subidas: %d; escrituras MySQL: %d; errores: %d.',
+            $result['processed'] ?? 0,
+            $result['verified'] ?? 0,
+            $result['uploaded'] ?? 0,
+            $result['mysql_writes'] ?? 0,
+            $errors
+        ));
+        if ($dryRun) {
+            $this->warn('Dry-run: no se subieron archivos, no se reparó metadata y no se escribió en MySQL.');
+        }
+
+        return $errors === 0 ? self::SUCCESS : self::FAILURE;
+    }
+
+    private function processQueue(
+        string $modelClass,
+        string $kind,
+        int $limit,
+        ActividadFotoBlobStorage $storage,
+        ActividadFotoResourceGuard $guard,
+        ActividadFotoRunMetrics $metrics,
+        bool $dryRun,
+        bool $includeZips
+    ): int {
+        $prefix = $kind === 'thumbnail' ? 'foto_thumbnail' : 'foto';
+        $pathColumn = $prefix . '_path';
+        $blobColumn = $prefix . '_blob_path';
+        $stateColumn = $prefix . '_blob_estado';
+        $retryColumn = $prefix . '_blob_reintentar_at';
+        $query = $modelClass::query()
+            ->whereNotNull($pathColumn)
+            ->where($pathColumn, '<>', '')
+            ->where(function ($q) use ($stateColumn, $blobColumn) {
+                $q->whereIn($stateColumn, ['pending', 'retry'])
+                    ->orWhereNull($blobColumn)
+                    ->orWhere($blobColumn, '');
+            })
+            ->where(function ($q) use ($retryColumn) {
+                $q->whereNull($retryColumn)->orWhere($retryColumn, '<=', now());
+            })
+            ->orderBy('id')
+            ->limit($limit);
+
+        if ($modelClass === ActividadFoto::class) {
+            $query->whereNull('foto_eliminada_at')->with('actividad');
+        } else {
+            $query->whereNull('foto_eliminada_at');
+        }
+
+        $rows = $query->get();
+        $metrics->increment('selected', $rows->count());
+        $errors = 0;
+        foreach ($rows as $row) {
+            if ($guard->shouldStop()) {
+                $metrics->set('resource_limit_reached', true);
+                break;
+            }
+            $metrics->increment('processed');
+            try {
+                $this->processOne($row, $kind, $storage, $metrics, $dryRun, $includeZips);
+            } catch (\Throwable $e) {
+                $errors++;
+                $metrics->increment('errors');
+                $this->recordFailure($row, $prefix, $e, $metrics, $dryRun);
+                $this->error(class_basename($row) . " #{$row->id} ({$kind}): " . $e->getMessage());
+            }
+        }
+        unset($rows);
+        return $errors;
+    }
+
+    private function processOne(
+        Model $row,
+        string $kind,
+        ActividadFotoBlobStorage $storage,
+        ActividadFotoRunMetrics $metrics,
+        bool $dryRun,
+        bool $includeZips
+    ): void {
+        $prefix = $kind === 'thumbnail' ? 'foto_thumbnail' : 'foto';
+        $localPath = $storage->normalizeLocalPath((string) $row->{$prefix . '_path'});
+        $activity = $row instanceof ActividadFoto ? $row->actividad : $row;
+        if (!$activity) {
+            throw new \RuntimeException('No tiene actividad relacionada.');
+        }
+
+        $blobPath = $storage->normalizeBlobPath((string) $row->{$prefix . '_blob_path'});
+        if ($blobPath === '') {
+            $blobPath = $storage->makeBlobPath(
+                $activity,
+                $row instanceof ActividadFoto ? $row : null,
+                $localPath,
+                $kind
+            );
+        }
+
+        $source = $this->prepareSource($row, $activity, $kind, $localPath, $storage, $includeZips);
+        $sha256 = $source['sha256'] ?? strtolower((string) $row->{$prefix . '_blob_sha256'});
+        $size = isset($source['size']) ? (int) $source['size'] : (int) $row->{$prefix . '_blob_size'};
+
+        if ($sha256 === '' || $size <= 0) {
+            $this->closeSource($source);
+            throw new \RuntimeException('No existe una fuente local/ZIP ni una huella previa para verificar el Blob.');
+        }
+
+        try {
+            $verification = $storage->verifyIntegrity($blobPath, $sha256, $size, !$dryRun);
+            if (!$verification['ok'] && ($verification['reason'] ?? '') !== 'missing') {
+                throw new \RuntimeException('Blob existente no íntegro: ' . ($verification['reason'] ?? 'desconocido'));
+            }
+
+            if (!$verification['ok']) {
+                if (!$source) {
+                    throw new \RuntimeException('El Blob no existe y no hay fuente recuperable.');
+                }
+                if ($dryRun) {
+                    $metrics->increment('would_upload');
+                    $this->showPath('Subiría', $localPath, $blobPath);
+                    return;
+                }
+
+                $integrity = ['sha256' => $sha256, 'md5' => $source['md5'], 'size' => $size];
+                if (($source['type'] ?? '') === 'local') {
+                    $storage->putPublicFile($localPath, $blobPath, $integrity);
+                } else {
+                    rewind($source['stream']);
+                    $storage->putStream($blobPath, $source['stream'], $storage->mimeTypeForPath($source['entry']), $integrity);
+                }
+                $metrics->increment('uploaded');
+                $verification = $storage->verifyIntegrity($blobPath, $sha256, $size, true);
+                if (!$verification['ok']) {
+                    throw new \RuntimeException('La verificación posterior a la subida falló: ' . ($verification['reason'] ?? 'desconocido'));
+                }
+            } else {
+                $metrics->increment('already_valid');
+            }
+
+            $metrics->increment('verified');
+            if (!$dryRun) {
+                $this->markVerified($row, $activity, $prefix, $blobPath, $sha256, $size, $metrics);
+            }
+        } finally {
+            $this->closeSource($source);
+        }
+    }
+
+    private function prepareSource(
+        Model $row,
+        Actividad $activity,
+        string $kind,
+        string $localPath,
+        ActividadFotoBlobStorage $storage,
+        bool $includeZips
+    ): array {
+        $disk = Storage::disk('public');
+        if ($localPath !== '' && $disk->exists($localPath)) {
+            $absolute = $disk->path($localPath);
+            return [
+                'type' => 'local',
+                'sha256' => hash_file('sha256', $absolute),
+                'md5' => hash_file('md5', $absolute),
+                'size' => (int) filesize($absolute),
+            ];
+        }
+
+        if ($kind !== 'original' || !$includeZips || empty($row->foto_archivo_zip_path) || !class_exists(ZipArchive::class)) {
+            return [];
+        }
+        $zipPath = $storage->normalizeLocalPath((string) $row->foto_archivo_zip_path);
         if ($zipPath === '' || !$disk->exists($zipPath)) {
-            return ['ok' => false];
+            return [];
         }
 
         $zip = new ZipArchive();
-
         if ($zip->open($disk->path($zipPath)) !== true) {
-            return ['ok' => false];
+            return [];
         }
-
         try {
-            $entry = $this->buscarEntradaZip($zip, $actividad, $foto);
-
-            if (!$entry) {
-                return ['ok' => false];
+            $entry = $this->findZipEntry($zip, $activity, $row instanceof ActividadFoto ? $row : null);
+            if ($entry === null) {
+                return [];
             }
-
-            if ($dryRun) {
-                return ['ok' => true];
+            $zipStream = $zip->getStream($entry);
+            if ($zipStream === false) {
+                return [];
             }
-
-            $stream = $zip->getStream($entry);
-
-            if ($stream === false) {
-                return ['ok' => false];
+            $temp = tmpfile();
+            if ($temp === false) {
+                fclose($zipStream);
+                throw new \RuntimeException('No se pudo crear archivo temporal para el ZIP.');
             }
-
-            try {
-                $storage->putStream($targetPath, $stream, $storage->mimeTypeForPath($entry));
-            } finally {
-                if (is_resource($stream)) {
-                    fclose($stream);
-                }
-            }
-
-            return ['ok' => true];
+            stream_copy_to_stream($zipStream, $temp);
+            fclose($zipStream);
+            $stat = fstat($temp);
+            rewind($temp);
+            $sha256 = hash('sha256', stream_get_contents($temp));
+            rewind($temp);
+            $md5 = hash('md5', stream_get_contents($temp));
+            rewind($temp);
+            return [
+                'type' => 'zip', 'stream' => $temp, 'entry' => $entry,
+                'sha256' => $sha256, 'md5' => $md5, 'size' => (int) ($stat['size'] ?? 0),
+            ];
         } finally {
             $zip->close();
         }
     }
 
-    private function buscarEntradaZip(ZipArchive $zip, Actividad $actividad, ?ActividadFoto $foto): ?string
+    private function findZipEntry(ZipArchive $zip, Actividad $activity, ?ActividadFoto $photo): ?string
     {
-        $prefix = 'actividad_' . $actividad->id . '/';
-
-        if ($foto) {
-            $prefix .= 'foto_' . $foto->id . '_';
-        } else {
-            $prefix .= 'principal_';
-        }
-
+        $prefix = 'actividad_' . $activity->id . '/' . ($photo ? 'foto_' . $photo->id . '_' : 'principal_');
         for ($i = 0; $i < $zip->numFiles; $i++) {
             $name = $zip->getNameIndex($i);
-
             if ($name && strpos($name, $prefix) === 0) {
                 return $name;
             }
         }
-
         return null;
     }
 
-    private function actualizarActividadPrincipal(
-        Actividad $actividad,
-        ActividadFoto $foto,
-        array $original,
-        string $originalTarget,
-        array $thumbnail,
-        ?string $thumbnailTarget,
-        Carbon $ahora
+    private function closeSource(array $source): void
+    {
+        if (isset($source['stream']) && is_resource($source['stream'])) {
+            fclose($source['stream']);
+        }
+    }
+
+    private function markVerified(
+        Model $row,
+        Actividad $activity,
+        string $prefix,
+        string $blobPath,
+        string $sha256,
+        int $size,
+        ActividadFotoRunMetrics $metrics
     ): void {
-        $dirty = false;
+        $committed = DB::transaction(function () use ($row, $activity, $prefix, $blobPath, $sha256, $size, $metrics) {
+            // El orden padre -> hija coincide con captura, edición y consolidación.
+            $lockedActivity = Actividad::query()->lockForUpdate()->find($activity->id);
+            if (!$lockedActivity) return false;
+            $current = $row instanceof ActividadFoto
+                ? ActividadFoto::query()->lockForUpdate()->find($row->id)
+                : $lockedActivity;
+            if (!$current || ($current instanceof ActividadFoto && $current->foto_eliminada_at)) return false;
 
-        if ((string) $actividad->foto_path === (string) $foto->foto_path && $this->resultadoTieneBlob($original)) {
-            $actividad->foto_blob_path = $originalTarget;
-            $actividad->foto_blob_copiada_at = $ahora;
-            $dirty = true;
-        }
+            $pathColumn = $prefix . '_path';
+            $blobColumn = $prefix . '_blob_path';
+            if ((string) $current->{$pathColumn} !== (string) $row->{$pathColumn}) return false;
+            $currentBlob = trim((string) $current->{$blobColumn});
+            if ($currentBlob !== '' && $currentBlob !== $blobPath) return false;
 
-        if ($thumbnailTarget
-            && (string) $actividad->foto_thumbnail_path === (string) $foto->foto_thumbnail_path
-            && $this->resultadoTieneBlob($thumbnail)) {
-            $actividad->foto_thumbnail_blob_path = $thumbnailTarget;
-            $dirty = true;
-        }
+            $now = now(config('app.timezone', 'America/Mexico_City'));
+            $current->forceFill([
+                $blobColumn => $blobPath,
+                $prefix . '_blob_estado' => 'verified',
+                $prefix . '_blob_sha256' => $sha256,
+                $prefix . '_blob_size' => $size,
+                $prefix . '_blob_verificada_at' => $now,
+                $prefix . '_blob_reintentar_at' => null,
+                $prefix . '_blob_ultimo_error' => null,
+                $prefix . '_blob_intentos' => (int) $current->{$prefix . '_blob_intentos'} + 1,
+            ]);
+            if ($prefix === 'foto' && empty($current->foto_blob_copiada_at)) {
+                $current->foto_blob_copiada_at = $now;
+            }
+            if ($current->isDirty()) {
+                $current->save();
+                $metrics->increment('mysql_writes');
+            }
 
-        if ($dirty) {
-            $actividad->save();
-        }
+            if ($current instanceof ActividadFoto
+                && (bool) config('actividad_fotos.consolidation.dual_write_enabled', true)
+                && (string) $lockedActivity->{$pathColumn} === (string) $current->{$pathColumn}) {
+                foreach ([
+                    'blob_path' => $blobPath, 'blob_estado' => 'verified', 'blob_sha256' => $sha256,
+                    'blob_size' => $size, 'blob_verificada_at' => $now, 'blob_reintentar_at' => null,
+                    'blob_ultimo_error' => null,
+                ] as $suffix => $value) {
+                    $lockedActivity->{$prefix . '_' . $suffix} = $value;
+                }
+                if ($prefix === 'foto' && empty($lockedActivity->foto_blob_copiada_at)) {
+                    $lockedActivity->foto_blob_copiada_at = $now;
+                }
+                if ($lockedActivity->isDirty()) {
+                    $lockedActivity->save();
+                    $metrics->increment('mysql_writes');
+                }
+            }
+            return true;
+        }, 3);
+        if (!$committed) $metrics->increment('stale_conflicts');
     }
 
-    private function blobExists(ActividadFotoBlobStorage $storage, string $targetPath): bool
+    private function recordFailure(Model $row, string $prefix, \Throwable $error, ActividadFotoRunMetrics $metrics, bool $dryRun): void
     {
-        if (!array_key_exists($targetPath, $this->existsCache)) {
-            $this->existsCache[$targetPath] = $storage->exists($targetPath);
-        }
-
-        return $this->existsCache[$targetPath];
-    }
-
-    private function resultadoTieneBlob(array $resultado): bool
-    {
-        return in_array($resultado['status'] ?? '', ['already', 'uploaded_local', 'uploaded_zip'], true);
-    }
-
-    private function mostrarRuta(string $label, string $source, string $target, int &$mostradas, int $mostrar): void
-    {
-        if ($mostradas >= $mostrar) {
+        if ($dryRun) {
             return;
         }
-
-        $this->line($label . ': ' . $source . ' -> fotos/' . ltrim($target, '/'));
-        $mostradas++;
+        $written = DB::transaction(function () use ($row, $prefix, $error, $metrics) {
+            $activityId = $row instanceof ActividadFoto ? $row->actividad_id : $row->id;
+            if (!Actividad::query()->lockForUpdate()->find($activityId)) return false;
+            $current = $row instanceof ActividadFoto
+                ? ActividadFoto::query()->lockForUpdate()->find($row->id)
+                : Actividad::query()->find($row->id);
+            if (!$current || ($current instanceof ActividadFoto && $current->foto_eliminada_at)
+                || (string) $current->{$prefix . '_path'} !== (string) $row->{$prefix . '_path'}) return false;
+            $attempts = (int) $current->{$prefix . '_blob_intentos'} + 1;
+            $base = max(1, (int) config('actividad_fotos.pipeline.backoff_base_minutes', 15));
+            $max = max($base, (int) config('actividad_fotos.pipeline.backoff_max_minutes', 1440));
+            $minutes = min($max, $base * (2 ** min(10, max(0, $attempts - 1))));
+            $current->forceFill([
+                $prefix . '_blob_estado' => 'retry',
+                $prefix . '_blob_intentos' => $attempts,
+                $prefix . '_blob_reintentar_at' => now()->addMinutes($minutes),
+                $prefix . '_blob_ultimo_error' => Str::limit($error->getMessage(), 4000, ''),
+            ])->save();
+            $metrics->increment('mysql_writes');
+            return true;
+        }, 3);
+        if (!$written) $metrics->increment('stale_conflicts');
     }
 
-    private function imprimirStats(array $stats): void
+    private function showPath(string $label, string $source, string $target): void
     {
-        $this->info('Migracion de fotos de actividades a Blob');
-        $this->line('Modo: ' . ($stats['dry_run'] ? 'DRY-RUN' : 'SUBIR'));
-        $this->line('Azure fotos activo: ' . ($stats['azure_activo'] ? 'SI' : 'NO'));
-        $this->line('Recuperar desde ZIPs: ' . ($stats['incluir_zips'] ? 'SI' : 'NO'));
-
-        foreach (['originales', 'thumbnails', 'principales_legacy'] as $bucket) {
-            $this->line('');
-            $this->line(str_replace('_', ' ', ucfirst($bucket)) . ':');
-            $this->line('  Revisadas: ' . $stats[$bucket . '_revisadas']);
-            $this->line('  Ya en Blob: ' . $stats[$bucket . '_ya_en_blob']);
-            $this->line('  Por subir: ' . $stats[$bucket . '_por_subir']);
-            $this->line('  Subidas: ' . $stats[$bucket . '_subidas']);
-            $this->line('  Desde local: ' . $stats[$bucket . '_desde_local']);
-            $this->line('  Desde ZIP: ' . $stats[$bucket . '_desde_zip']);
-            $this->line('  Faltantes: ' . $stats[$bucket . '_faltantes']);
-        }
-
-        $this->line('');
-        $this->line('Errores: ' . count($stats['errores']));
-
-        foreach ($stats['errores'] as $error) {
-            $this->error($error);
-        }
-
-        if ($stats['dry_run']) {
-            $this->warn('Dry-run activo: no se subio ni actualizo nada.');
+        if ($this->mostradas++ < $this->mostrar) {
+            $this->line("{$label}: {$source} -> fotos/{$target}");
         }
     }
 
-    private function emptyStats(bool $dryRun, bool $azureActivo, bool $incluirZips): array
+    private function pipelineColumnsReady(): bool
     {
-        $stats = [
-            'dry_run' => $dryRun,
-            'azure_activo' => $azureActivo,
-            'incluir_zips' => $incluirZips,
-            'errores' => [],
-        ];
-
-        foreach (['originales', 'thumbnails', 'principales_legacy'] as $bucket) {
-            foreach (['revisadas', 'ya_en_blob', 'por_subir', 'subidas', 'desde_local', 'desde_zip', 'faltantes'] as $metric) {
-                $stats[$bucket . '_' . $metric] = 0;
+        $tables = ['actividad_fotos'];
+        if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+            $tables[] = 'actividades';
+        }
+        foreach ($tables as $table) {
+            foreach (['foto_blob_estado', 'foto_blob_sha256', 'foto_blob_verificada_at',
+                         'foto_thumbnail_blob_estado', 'foto_thumbnail_blob_sha256',
+                         'foto_thumbnail_blob_verificada_at'] as $column) {
+                if (!Schema::hasColumn($table, $column)) {
+                    return false;
+                }
             }
         }
-
-        return $stats;
-    }
-
-    private function blobColumnsReady(): bool
-    {
-        return Schema::hasColumn('actividad_fotos', 'foto_blob_path')
-            && Schema::hasColumn('actividad_fotos', 'foto_thumbnail_blob_path')
-            && Schema::hasColumn('actividad_fotos', 'foto_blob_copiada_at')
-            && Schema::hasColumn('actividades', 'foto_blob_path')
-            && Schema::hasColumn('actividades', 'foto_thumbnail_blob_path')
-            && Schema::hasColumn('actividades', 'foto_blob_copiada_at');
+        return true;
     }
 }

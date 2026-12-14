@@ -233,12 +233,14 @@ class NovRelSheetService extends BaseSiniestrosSheetService
             }
         }
 
-        foreach ([
-            $actividad->foto_thumbnail_path ?? null,
-            $actividad->foto_path ?? null,
-        ] as $ruta) {
-            if ($ruta) {
-                $rutas[] = $ruta;
+        if ((string) config('actividad_fotos.consolidation.read_mode', 'hybrid') !== 'canonical') {
+            foreach ([
+                $actividad->foto_thumbnail_path ?? null,
+                $actividad->foto_path ?? null,
+            ] as $ruta) {
+                if ($ruta) {
+                    $rutas[] = $ruta;
+                }
             }
         }
 

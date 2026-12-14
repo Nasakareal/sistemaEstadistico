@@ -67,6 +67,22 @@ class VehiculoInventarioWebTest extends TestCase
         Storage::disk('public')->assertMissing($fotoOriginal);
         Storage::disk('public')->assertExists($vehiculo->foto_inventario_grua);
 
+        foreach (['inventario.jpeg', 'inventario.png', 'inventario.gif', 'inventario.bmp'] as $archivo) {
+            $fotoAnterior = $vehiculo->foto_inventario_grua;
+
+            $this->actingAs($user)
+                ->post(route('vehiculos.inventario_grua.update', [$hecho, $vehiculo]), [
+                    'numero_inventario_grua' => 'INV-FORMATOS',
+                    'foto_inventario_grua' => UploadedFile::fake()->image($archivo),
+                ])
+                ->assertRedirect(route('vehiculos.inventario_grua', [$hecho, $vehiculo]));
+
+            $vehiculo->refresh();
+            $this->assertNotSame($fotoAnterior, $vehiculo->foto_inventario_grua);
+            Storage::disk('public')->assertMissing($fotoAnterior);
+            Storage::disk('public')->assertExists($vehiculo->foto_inventario_grua);
+        }
+
         $fotoReemplazo = $vehiculo->foto_inventario_grua;
 
         $this->actingAs($user)
@@ -89,6 +105,52 @@ class VehiculoInventarioWebTest extends TestCase
         $this->actingAs($user)
             ->get(route('vehiculos.inventario_grua', [$hecho, $vehiculoAjeno]))
             ->assertNotFound();
+    }
+
+    public function test_new_inventory_can_be_saved_without_a_photo(): void
+    {
+        Storage::fake('public');
+
+        [$user, $hecho, $vehiculo] = $this->escenario();
+
+        $this->actingAs($user)
+            ->post(route('vehiculos.inventario_grua.update', [$hecho, $vehiculo]), [
+                'numero_inventario_grua' => 'INV-SIN-FOTO',
+            ])
+            ->assertRedirect(route('vehiculos.inventario_grua', [$hecho, $vehiculo]))
+            ->assertSessionHasNoErrors();
+
+        $vehiculo->refresh();
+
+        $this->assertSame('INV-SIN-FOTO', $vehiculo->numero_inventario_grua);
+        $this->assertNull($vehiculo->foto_inventario_grua);
+        $this->assertNotNull($vehiculo->fecha_inventario_grua);
+    }
+
+    public function test_existing_inventory_can_update_its_number_without_replacing_the_photo(): void
+    {
+        Storage::fake('public');
+
+        [$user, $hecho, $vehiculo] = $this->escenario();
+        $path = 'hechos/pruebas/inventario-existente.jpg';
+        Storage::disk('public')->put($path, 'foto');
+        $vehiculo->update([
+            'numero_inventario_grua' => 'INV-ANTERIOR',
+            'foto_inventario_grua' => $path,
+            'fecha_inventario_grua' => now()->subDay(),
+        ]);
+
+        $this->actingAs($user)
+            ->post(route('vehiculos.inventario_grua.update', [$hecho, $vehiculo]), [
+                'numero_inventario_grua' => 'INV-ACTUALIZADO',
+            ])
+            ->assertRedirect(route('vehiculos.inventario_grua', [$hecho, $vehiculo]));
+
+        $vehiculo->refresh();
+
+        $this->assertSame('INV-ACTUALIZADO', $vehiculo->numero_inventario_grua);
+        $this->assertSame($path, $vehiculo->foto_inventario_grua);
+        Storage::disk('public')->assertExists($path);
     }
 
     private function escenario(): array

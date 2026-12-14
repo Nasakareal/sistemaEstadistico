@@ -60,6 +60,8 @@ class FeedController extends Controller
                     $fotoUrl = $path;
                 } elseif ((string) $row->type === 'HECHO') {
                     $fotoUrl = app(HechoFotoStorage::class)->url($path);
+                } elseif ((string) $row->type === 'ACTIVIDAD') {
+                    $fotoUrl = route('actividades.fotos.principal_archivo', [$row->item_id, 'thumbnail']);
                 } else {
                     $fotoUrl = asset('storage/' . $path);
                 }
@@ -192,6 +194,8 @@ class FeedController extends Controller
                     $fotoUrl = $path;
                 } elseif ((string) $row->type === 'HECHO') {
                     $fotoUrl = app(HechoFotoStorage::class)->url($path);
+                } elseif ((string) $row->type === 'ACTIVIDAD') {
+                    $fotoUrl = route('actividades.fotos.principal_archivo', [$row->item_id, 'thumbnail']);
                 } else {
                     $fotoUrl = asset('storage/' . $path);
                 }
@@ -783,31 +787,38 @@ class FeedController extends Controller
 
     private function actividadFeedFotoPathSql(): string
     {
-        if (!Schema::hasTable('actividad_fotos')) {
-            return 'COALESCE(a.foto_thumbnail_path, a.foto_path)';
+        if ((string) config('actividad_fotos.consolidation.read_mode', 'hybrid') === 'legacy') {
+            return 'COALESCE(a.foto_thumbnail_path, a.foto_thumbnail_blob_path, a.foto_path, a.foto_blob_path)';
         }
+        if (!Schema::hasTable('actividad_fotos')) {
+            return 'COALESCE(a.foto_thumbnail_path, a.foto_thumbnail_blob_path, a.foto_path, a.foto_blob_path)';
+        }
+        $principalOrder = Schema::hasColumn('actividad_fotos', 'es_principal')
+            ? 'af.es_principal DESC,' : '';
+
+        $legacy = (string) config('actividad_fotos.consolidation.read_mode', 'hybrid') === 'canonical'
+            ? ''
+            : ', a.foto_thumbnail_path, a.foto_thumbnail_blob_path, a.foto_path, a.foto_blob_path';
 
         return "COALESCE(
-            a.foto_thumbnail_path,
             (
-                SELECT af.foto_thumbnail_path
+                SELECT COALESCE(af.foto_thumbnail_path, af.foto_thumbnail_blob_path)
                 FROM actividad_fotos af
                 WHERE af.actividad_id = a.id
                   AND af.foto_eliminada_at IS NULL
-                  AND af.foto_thumbnail_path IS NOT NULL
-                ORDER BY af.orden ASC, af.id ASC
+                  AND (af.foto_thumbnail_path IS NOT NULL OR af.foto_thumbnail_blob_path IS NOT NULL)
+                ORDER BY {$principalOrder} af.orden ASC, af.id ASC
                 LIMIT 1
             ),
-            a.foto_path,
             (
-                SELECT af.foto_path
+                SELECT COALESCE(af.foto_path, af.foto_blob_path)
                 FROM actividad_fotos af
                 WHERE af.actividad_id = a.id
                   AND af.foto_eliminada_at IS NULL
-                  AND af.foto_path IS NOT NULL
-                ORDER BY af.orden ASC, af.id ASC
+                  AND (af.foto_path IS NOT NULL OR af.foto_blob_path IS NOT NULL)
+                ORDER BY {$principalOrder} af.orden ASC, af.id ASC
                 LIMIT 1
-            )
+            ){$legacy}
         )";
     }
 

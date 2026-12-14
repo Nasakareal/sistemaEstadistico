@@ -31,8 +31,13 @@ class ActividadInformeService
 
         $actividades = $this->buildQuery($request, $inicioDia, $finDia)->get();
 
-        $actividades->transform(function ($a) {
-            $rel = $this->getOrCreatePdfImage($a->foto_path ?: $a->foto_thumbnail_path);
+        $principals = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+        $actividades->transform(function ($a) use ($principals) {
+            $a->forceFill($principals->legacyProjection($a));
+            $rel = $this->getOrCreatePdfImage(
+                $a->foto_thumbnail_path ?: $a->foto_path,
+                $a->foto_thumbnail_blob_path ?: $a->foto_blob_path
+            );
             $a->foto_pdf_path = $rel;
             $a->foto_pdf_abs = $rel ? public_path('storage/' . ltrim($rel, '/')) : null;
             return $a;
@@ -66,7 +71,7 @@ class ActividadInformeService
     private function buildQuery(Request $request, Carbon $inicioDia, Carbon $finDia)
     {
         $query = Actividad::query()
-            ->with(['categoria', 'subcategoria', 'unidad', 'delegacion', 'destacamento'])
+            ->with(['categoria', 'subcategoria', 'unidad', 'delegacion', 'destacamento', 'fotos'])
             ->where('unidad_org_id', self::UNIDAD_SINIESTROS_ID)
             ->whereBetween('fecha', [$inicioDia->toDateString(), $finDia->toDateString()])
             ->orderByDesc('fecha')
@@ -99,16 +104,14 @@ class ActividadInformeService
         return $query;
     }
 
-    private function getOrCreatePdfImage(?string $fotoPath): ?string
+    private function getOrCreatePdfImage(?string $fotoPath, ?string $blobPath = null): ?string
     {
-        if (!$fotoPath) {
-            return null;
-        }
-
         $disk = Storage::disk('public');
-
-        if (!$disk->exists($fotoPath)) {
-            return null;
+        if (!$fotoPath || !$disk->exists($fotoPath)) {
+            $fotoPath = $this->cacheBlobForPdf($blobPath);
+            if (!$fotoPath) {
+                return null;
+            }
         }
 
         $absOriginal = public_path('storage/' . ltrim($fotoPath, '/'));
@@ -160,6 +163,30 @@ class ActividadInformeService
         @unlink($tmpOut);
 
         return $cacheRel;
+    }
+
+    private function cacheBlobForPdf(?string $blobPath): ?string
+    {
+        $blobPath = trim((string) $blobPath);
+        if ($blobPath === '') {
+            return null;
+        }
+        $storage = app(\App\Services\Fotos\ActividadFotoBlobStorage::class);
+        if (!$storage->usesAzure()) {
+            return null;
+        }
+        $extension = strtolower(pathinfo($blobPath, PATHINFO_EXTENSION)) ?: 'jpg';
+        $cache = 'actividades/pdf_cache/blob_' . sha1($blobPath) . '.' . $extension;
+        if (Storage::disk('public')->exists($cache)) {
+            return $cache;
+        }
+        try {
+            $storage->downloadToPublic($blobPath, $cache);
+            return $cache;
+        } catch (\Throwable $e) {
+            report($e);
+            return null;
+        }
     }
 
     private function resizeToJpeg(string $src, string $dst, int $maxW, int $quality): bool

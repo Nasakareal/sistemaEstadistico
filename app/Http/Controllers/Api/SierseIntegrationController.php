@@ -198,10 +198,13 @@ class SierseIntegrationController extends Controller
         if (preg_match('/^actividad_principal_(\d+)$/', $type, $matches)) {
             $activity = Actividad::query()->findOrFail((int) $matches[1]);
             $this->authorizeActivityPhoto($source, $vehicle, (int) $activity->id);
+            $activity->loadMissing('fotosTodas');
+            $photo = app(\App\Services\Fotos\ActividadFotoPrincipalService::class)->principal($activity, true);
+            abort_unless($photo, 404);
 
             return $activityStorage->response(
-                $activity->foto_blob_path ?: $activity->foto_thumbnail_blob_path,
-                $activity->foto_path ?: $activity->foto_thumbnail_path,
+                $photo->foto_blob_path ?: $photo->foto_thumbnail_blob_path,
+                $photo->foto_path ?: $photo->foto_thumbnail_path,
                 'sierse_actividad_principal_' . $activity->id . '.jpg'
             );
         }
@@ -593,8 +596,10 @@ class SierseIntegrationController extends Controller
                 }
             }
 
-            if ($activity->foto_path || $activity->foto_blob_path
-                || $activity->foto_thumbnail_path || $activity->foto_thumbnail_blob_path) {
+            if (((bool) config('actividad_fotos.consolidation.legacy_aliases_enabled', true)
+                || !$activity->relationLoaded('fotos') || $activity->fotos->isEmpty())
+                && ($activity->foto_path || $activity->foto_blob_path
+                || $activity->foto_thumbnail_path || $activity->foto_thumbnail_blob_path)) {
                 $push('activity', 'Actividad principal', 'actividad_principal_' . $activity->id);
             }
 

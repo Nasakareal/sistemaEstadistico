@@ -56,6 +56,8 @@ class ActividadController extends Controller
         $query = $this->buildQuery($request, $inicioDia, $finDia);
 
         $actividades = $query->get();
+        $principalService = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+        $actividades->each(fn (Actividad $actividad) => $actividad->forceFill($principalService->legacyProjection($actividad)));
 
         $categorias = ActividadCategoria::query()
             ->visiblesPara($usuario)
@@ -106,8 +108,13 @@ class ActividadController extends Controller
 
         $actividades = $this->buildQuery($request, $inicioDia, $finDia)->get();
 
-        $actividades->transform(function ($a) {
-            $rel = $this->getOrCreatePdfImage($a->foto_path ?: $a->foto_thumbnail_path);
+        $principalService = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+        $actividades->transform(function ($a) use ($principalService) {
+            $a->forceFill($principalService->legacyProjection($a));
+            $rel = $this->getOrCreatePdfImage(
+                $a->foto_thumbnail_path ?: $a->foto_path,
+                $a->foto_thumbnail_blob_path ?: $a->foto_blob_path
+            );
             $a->foto_pdf_path = $rel;
             $a->foto_pdf_abs = $rel ? public_path('storage/' . ltrim($rel, '/')) : null;
             return $a;
@@ -427,6 +434,8 @@ class ActividadController extends Controller
                     'foto_path'            => $fotoPath,
                     'foto_nombre_original' => $file->getClientOriginalName(),
                     'foto_hash'            => $fotoHash,
+                    'foto_blob_estado'     => 'pending',
+                    'foto_local_estado'    => 'pending',
                     'orden'                => $ordenBase + $index,
                     'created_by'           => $user->id,
                     'updated_by'           => $user->id,
@@ -441,15 +450,9 @@ class ActividadController extends Controller
                 ->first();
 
             if ($fotoPrincipal) {
-                $actividad->update([
-                    'foto_path'             => $fotoPrincipal->foto_path,
-                    'foto_thumbnail_path'   => null,
-                    'foto_archivo_zip_path' => null,
-                    'foto_archivada_at'     => null,
-                    'foto_eliminada_at'     => null,
-                    'foto_nombre_original'  => $fotoPrincipal->foto_nombre_original,
-                    'foto_hash'             => $fotoPrincipal->foto_hash,
-                ]);
+                $principalService = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+                $fotoPrincipal = $principalService->ensurePrincipal($actividad) ?: $fotoPrincipal;
+                $principalService->syncLegacyMirror($actividad, $fotoPrincipal);
             }
 
             $vehiculosCreados = [];
@@ -497,8 +500,10 @@ class ActividadController extends Controller
             'vehiculos.conductores',
             'vehiculos.liberacion',
             'personas.vehiculo',
+            'fotos',
             'fomentoCulturaVialDetalle',
         ]);
+        $actividad->forceFill(app(\App\Services\Fotos\ActividadFotoPrincipalService::class)->legacyProjection($actividad));
 
         return view('actividades.show', compact('actividad'));
     }
@@ -527,7 +532,8 @@ class ActividadController extends Controller
             $usuario
         );
 
-        $actividad->load(['vehiculos.liberacion', 'fomentoCulturaVialDetalle']);
+        $actividad->load(['vehiculos.liberacion', 'fomentoCulturaVialDetalle', 'fotos']);
+        $actividad->forceFill(app(\App\Services\Fotos\ActividadFotoPrincipalService::class)->legacyProjection($actividad));
 
         $gruas = $this->obtenerGruasDisponiblesParaUsuario($usuario);
         $fomentoManager = app(FomentoCulturaVialDetalleManager::class);
@@ -636,6 +642,7 @@ class ActividadController extends Controller
             : ($actividad->hora ?? $horaRespaldo);
 
         return DB::transaction(function () use ($request, $validated, $actividad, $usuario, $detenidosAntes, $fechaCaptura, $horaCaptura, $fomentoManager, $puedeEscribirNombre) {
+            $actividad = Actividad::query()->lockForUpdate()->findOrFail($actividad->id);
             $actividad->update([
                 'sync_status'                   => $actividad->sync_status ?: 'local',
                 'folio_c5i'                     => $this->toUpperOrNull($validated['folio_c5i'] ?? null),
@@ -697,6 +704,8 @@ class ActividadController extends Controller
                         'foto_path'            => $fotoPath,
                         'foto_nombre_original' => $file->getClientOriginalName(),
                         'foto_hash'            => $fotoHash,
+                        'foto_blob_estado'     => 'pending',
+                        'foto_local_estado'    => 'pending',
                         'orden'                => $ordenBase + $index,
                         'created_by'           => $usuario->id,
                         'updated_by'           => $usuario->id,
@@ -713,15 +722,9 @@ class ActividadController extends Controller
 
             $fotoArchivada = $fotoPrincipal ? null : $actividad->fotos()->orderBy('orden')->orderBy('id')->first();
 
-            $actividad->update([
-                'foto_path'             => optional($fotoPrincipal)->foto_path,
-                'foto_thumbnail_path'   => $fotoPrincipal ? null : optional($fotoArchivada)->foto_thumbnail_path,
-                'foto_archivo_zip_path' => $fotoPrincipal ? null : optional($fotoArchivada)->foto_archivo_zip_path,
-                'foto_archivada_at'     => $fotoPrincipal ? null : optional($fotoArchivada)->foto_archivada_at,
-                'foto_eliminada_at'     => null,
-                'foto_nombre_original'  => optional($fotoPrincipal ?: $fotoArchivada)->foto_nombre_original,
-                'foto_hash'             => optional($fotoPrincipal ?: $fotoArchivada)->foto_hash,
-            ]);
+            $principalService = app(\App\Services\Fotos\ActividadFotoPrincipalService::class);
+            $fotoReferencia = $principalService->ensurePrincipal($actividad) ?: ($fotoPrincipal ?: $fotoArchivada);
+            $principalService->syncLegacyMirror($actividad, $fotoReferencia);
 
             $alertService = app(DelegacionesWhatsAppAlertService::class);
 
@@ -758,29 +761,15 @@ class ActividadController extends Controller
         }
 
         return DB::transaction(function () use ($actividad) {
-            $actividad->load('fotos');
-
-            foreach ($actividad->fotos as $foto) {
-                if (!empty($foto->foto_path) && Storage::disk('public')->exists($foto->foto_path)) {
-                    Storage::disk('public')->delete($foto->foto_path);
+            $actividad = Actividad::query()->lockForUpdate()->findOrFail($actividad->id);
+            $actividad->load('fotosTodas');
+            DB::afterCommit(function () use ($actividad) {
+                foreach ($actividad->fotosTodas as $foto) {
+                    $this->deletePdfCacheForOriginal($foto->foto_path);
                 }
-
-                if (!empty($foto->foto_thumbnail_path) && Storage::disk('public')->exists($foto->foto_thumbnail_path)) {
-                    Storage::disk('public')->delete($foto->foto_thumbnail_path);
-                }
-
-                $this->deletePdfCacheForOriginal($foto->foto_path);
-            }
-
-            if (!empty($actividad->foto_path) && Storage::disk('public')->exists($actividad->foto_path)) {
-                Storage::disk('public')->delete($actividad->foto_path);
-            }
-
-            if (!empty($actividad->foto_thumbnail_path) && Storage::disk('public')->exists($actividad->foto_thumbnail_path)) {
-                Storage::disk('public')->delete($actividad->foto_thumbnail_path);
-            }
-
-            $this->deletePdfCacheForOriginal($actividad->foto_path);
+                app(\App\Services\Fotos\ActividadFotoLocalDeletionService::class)
+                    ->deleteForActivity($actividad);
+            });
 
             $actividad->delete();
 
@@ -1022,7 +1011,7 @@ class ActividadController extends Controller
     private function buildQuery(Request $request, Carbon $inicioDia, Carbon $finDia)
     {
         $query = Actividad::query()
-            ->with(['categoria', 'subcategoria', 'unidad', 'delegacion', 'destacamento'])
+            ->with(['categoria', 'subcategoria', 'unidad', 'delegacion', 'destacamento', 'fotos'])
             ->whereBetween('fecha', [$inicioDia->toDateString(), $finDia->toDateString()])
             ->orderByDesc('fecha')
             ->orderByDesc('hora')
@@ -1153,16 +1142,14 @@ class ActividadController extends Controller
         $query->whereRaw('1=0');
     }
 
-    private function getOrCreatePdfImage(?string $fotoPath): ?string
+    private function getOrCreatePdfImage(?string $fotoPath, ?string $blobPath = null): ?string
     {
-        if (!$fotoPath) {
-            return null;
-        }
-
         $disk = Storage::disk('public');
-
-        if (!$disk->exists($fotoPath)) {
-            return null;
+        if (!$fotoPath || !$disk->exists($fotoPath)) {
+            $fotoPath = $this->cacheBlobForPdf($blobPath);
+            if (!$fotoPath) {
+                return null;
+            }
         }
 
         $absOriginal = public_path('storage/' . ltrim($fotoPath, '/'));
@@ -1201,6 +1188,30 @@ class ActividadController extends Controller
         @unlink($tmpOut);
 
         return $cacheRel;
+    }
+
+    private function cacheBlobForPdf(?string $blobPath): ?string
+    {
+        $blobPath = trim((string) $blobPath);
+        if ($blobPath === '') {
+            return null;
+        }
+        $storage = app(\App\Services\Fotos\ActividadFotoBlobStorage::class);
+        if (!$storage->usesAzure()) {
+            return null;
+        }
+        $extension = strtolower(pathinfo($blobPath, PATHINFO_EXTENSION)) ?: 'jpg';
+        $cache = 'actividades/pdf_cache/blob_' . sha1($blobPath) . '.' . $extension;
+        if (Storage::disk('public')->exists($cache)) {
+            return $cache;
+        }
+        try {
+            $storage->downloadToPublic($blobPath, $cache);
+            return $cache;
+        } catch (\Throwable $e) {
+            report($e);
+            return null;
+        }
     }
 
     private function resizeToJpeg(string $src, string $dst, int $maxW, int $quality): bool
@@ -1625,7 +1636,9 @@ class ActividadController extends Controller
 
         $fotoActividad = $actividad->foto_path ?: $actividad->foto_blob_path ?: $actividad->foto_thumbnail_path ?: $actividad->foto_thumbnail_blob_path;
 
-        if ($fotos->isEmpty() && $fotoActividad) {
+        if ($fotos->isEmpty()
+            && (string) config('actividad_fotos.consolidation.read_mode', 'hybrid') !== 'canonical'
+            && $fotoActividad) {
             $fotos = collect([
                 route('actividades.fotos.principal_archivo', [$actividad->id, 'original']),
             ]);

@@ -490,10 +490,13 @@ class GruaCorralonController extends Controller
         $this->autorizarVehiculo($vehiculo, $user);
         abort_unless($vehiculo->actividades()->whereKey($actividad->id)->exists(), 404);
 
+        $actividad->loadMissing('fotosTodas');
+        $foto = app(\App\Services\Fotos\ActividadFotoPrincipalService::class)->principal($actividad, true);
+        abort_unless($foto, 404);
         return $storage->response(
-            $actividad->foto_blob_path ?: $actividad->foto_thumbnail_blob_path,
-            $actividad->foto_path ?: $actividad->foto_thumbnail_path,
-            $actividad->foto_nombre_original ?: 'actividad_' . $actividad->id . '.jpg'
+            $foto->foto_blob_path ?: $foto->foto_thumbnail_blob_path,
+            $foto->foto_path ?: $foto->foto_thumbnail_path,
+            $foto->foto_nombre_original ?: 'actividad_' . $actividad->id . '.jpg'
         );
     }
 
@@ -1023,8 +1026,10 @@ class GruaCorralonController extends Controller
                     ]);
                 }
             }
-            if ($actividad->foto_path || $actividad->foto_blob_path
-                || $actividad->foto_thumbnail_path || $actividad->foto_thumbnail_blob_path) {
+            if (((bool) config('actividad_fotos.consolidation.legacy_aliases_enabled', true)
+                || !$actividad->relationLoaded('fotos') || $actividad->fotos->isEmpty())
+                && ($actividad->foto_path || $actividad->foto_blob_path
+                || $actividad->foto_thumbnail_path || $actividad->foto_thumbnail_blob_path)) {
                 $fotos->push([
                     'tipo' => 'actividad',
                     'etiqueta' => 'Actividad',

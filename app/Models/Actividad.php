@@ -32,6 +32,26 @@ class Actividad extends Model
         'foto_thumbnail_path',
         'foto_thumbnail_blob_path',
         'foto_blob_copiada_at',
+        'foto_blob_estado',
+        'foto_blob_sha256',
+        'foto_blob_size',
+        'foto_blob_verificada_at',
+        'foto_blob_intentos',
+        'foto_blob_reintentar_at',
+        'foto_blob_ultimo_error',
+        'foto_local_estado',
+        'foto_local_eliminada_at',
+        'foto_thumbnail_blob_estado',
+        'foto_thumbnail_blob_sha256',
+        'foto_thumbnail_blob_size',
+        'foto_thumbnail_blob_verificada_at',
+        'foto_thumbnail_blob_intentos',
+        'foto_thumbnail_blob_reintentar_at',
+        'foto_thumbnail_blob_ultimo_error',
+        'foto_thumbnail_local_estado',
+        'foto_thumbnail_local_eliminada_at',
+        'foto_zip_local_estado',
+        'foto_zip_local_eliminada_at',
         'foto_archivo_zip_path',
         'foto_archivada_at',
         'foto_eliminada_at',
@@ -85,6 +105,13 @@ class Actividad extends Model
         'patrulla_id' => 'integer',
         'bitacora_servicio_patrulla_id' => 'integer',
         'foto_blob_copiada_at' => 'datetime',
+        'foto_blob_verificada_at' => 'datetime',
+        'foto_blob_reintentar_at' => 'datetime',
+        'foto_local_eliminada_at' => 'datetime',
+        'foto_thumbnail_blob_verificada_at' => 'datetime',
+        'foto_thumbnail_blob_reintentar_at' => 'datetime',
+        'foto_thumbnail_local_eliminada_at' => 'datetime',
+        'foto_zip_local_eliminada_at' => 'datetime',
         'foto_archivada_at' => 'datetime',
         'foto_eliminada_at' => 'datetime',
         'infracciones_actividad' => 'array',
@@ -204,6 +231,12 @@ class Actividad extends Model
         return $this->hasMany(ActividadFoto::class, 'actividad_id')
             ->orderBy('orden')
             ->orderBy('id');
+    }
+
+    public function fotoPrincipalRelacion()
+    {
+        return $this->hasOne(ActividadFoto::class, 'actividad_id')
+            ->where('es_principal', true);
     }
 
     public function vehiculos()

@@ -100,18 +100,21 @@ class Kernel extends ConsoleKernel
             ->dailyAt(substr((string) config('cortes.hora_lista_asistencia_siniestros', '22:00:00'), 0, 5))
             ->withoutOverlapping();
 
-        $schedule->command('actividades:fotos-migrar-blob')
-            ->timezone($timezone)
-            ->dailyAt('05:00')
-            ->withoutOverlapping();
+        // Un solo orquestador comparte el candado entre migración y limpieza. La
+        // fase destructiva sólo se activa con ACTIVIDAD_FOTOS_CLEANUP_ENABLED=true.
+        if ((bool) config('actividad_fotos.pipeline.enabled', false)) {
+            $schedule->command('actividades:fotos-procesar-blob')
+                ->timezone($timezone)
+                ->dailyAt((string) config('actividad_fotos.pipeline.schedule_time', '05:20'))
+                ->withoutOverlapping(45);
+        }
 
-        // Se ejecuta después de la migración porque el scheduler procesa en orden
-        // los eventos que no usan runInBackground. Cada archivo se borra únicamente
-        // cuando el comando confirma que su Blob correspondiente existe.
-        $schedule->command('actividades:fotos-limpiar-locales-blob --force --limpiar-zips --limpiar-cache-pdf')
-            ->timezone($timezone)
-            ->dailyAt('05:00')
-            ->withoutOverlapping();
+        if ((bool) config('actividad_fotos.verification.enabled', false)) {
+            $schedule->command('actividades:fotos-verificar-blob')
+                ->timezone($timezone)
+                ->dailyAt((string) config('actividad_fotos.verification.schedule_time', '06:10'))
+                ->withoutOverlapping(45);
+        }
 
         $schedule->command('delegaciones:generar-excel-diario')
             ->timezone($timezone)

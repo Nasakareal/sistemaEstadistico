@@ -99,9 +99,12 @@
                                name="foto_inventario_grua"
                                id="foto_inventario_grua"
                                class="form-control @error('foto_inventario_grua') is-invalid @enderror"
-                               accept="image/jpeg,image/png,image/webp">
+                               accept="image/jpeg,image/png,image/webp,image/gif,image/bmp">
                         <small class="text-muted">
-                            Formatos JPG, PNG o WEBP; máximo 4 MB. Si ya existe una foto, solo se reemplazará al seleccionar otra.
+                            Fotografía opcional. Formatos JPG, PNG, WEBP, GIF o BMP; máximo 6 MB.
+                            @if ($vehiculo->foto_inventario_grua)
+                                Si ya existe una foto, solo se reemplazará al seleccionar otra.
+                            @endif
                         </small>
                         @error('foto_inventario_grua')
                             <div class="invalid-feedback">{{ $message }}</div>

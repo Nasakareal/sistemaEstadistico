@@ -65,7 +65,8 @@ class GenerarThumbnailsActividades extends Command
                 $foto->foto_thumbnail_path = $thumbnailPath;
                 $foto->save();
 
-                if ($actividad && (string) $actividad->foto_path === $path) {
+                if ((bool) config('actividad_fotos.consolidation.dual_write_enabled', true)
+                    && $actividad && (string) $actividad->foto_path === $path) {
                     Actividad::query()
                         ->whereKey($actividad->id)
                         ->update(['foto_thumbnail_path' => $thumbnailPath]);

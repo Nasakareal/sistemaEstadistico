@@ -6,26 +6,25 @@ use PHPUnit\Framework\TestCase;
 
 class ActividadFotoBlobScheduleTest extends TestCase
 {
-    public function test_limpieza_local_se_programa_despues_de_migrar_y_solo_con_confirmacion_blob(): void
+    public function test_scheduler_usa_un_solo_orquestador_y_no_habilita_borrado_por_argumento(): void
     {
         $kernel = file_get_contents(__DIR__ . '/../../app/Console/Kernel.php');
-        $migracion = "actividades:fotos-migrar-blob";
-        $limpieza = "actividades:fotos-limpiar-locales-blob --force --limpiar-zips --limpiar-cache-pdf";
 
-        $this->assertStringContainsString($migracion, $kernel);
-        $this->assertStringContainsString($limpieza, $kernel);
-        $this->assertLessThan(strpos($kernel, $limpieza), strpos($kernel, $migracion));
+        $this->assertStringContainsString('actividades:fotos-procesar-blob', $kernel);
+        $this->assertStringContainsString('actividad_fotos.pipeline.schedule_time', $kernel);
+        $this->assertStringNotContainsString('actividades:fotos-limpiar-locales-blob --force', $kernel);
     }
 
-    public function test_comando_de_limpieza_verifica_blob_antes_de_borrar_archivos_locales(): void
+    public function test_comando_de_limpieza_exige_integridad_y_doble_autorizacion(): void
     {
         $command = file_get_contents(
             __DIR__ . '/../../app/Console/Commands/LimpiarFotosActividadesLocalesBlob.php'
         );
 
-        $this->assertStringContainsString('if (!$this->blobExists($blobStorage, $blobPath))', $command);
-        $this->assertStringContainsString('if ($force)', $command);
-        $this->assertStringContainsString('$disk->delete($localPath)', $command);
+        $this->assertStringContainsString('allReferencesValid', $command);
+        $this->assertStringContainsString('verifyIntegrity', $command);
+        $this->assertStringContainsString("config('actividad_fotos.cleanup.enabled'", $command);
+        $this->assertStringContainsString('$disk->delete($path)', $command);
     }
 
     public function test_directorios_de_miniaturas_permiten_limpieza_por_el_scheduler(): void

@@ -31,13 +31,13 @@
         .c-servicio { width: 20%; text-align: center; font-weight: bold; }
         .c-hora { width: 6.2%; text-align: center; }
         .c-firma { width: 12.55%; text-align: center; font-weight: bold; }
-        table.licenses { page-break-before: always; }
+        table.licenses { margin-top: 8px; }
         table.licenses thead { page-break-inside: avoid; }
         .section th { height: 24px; background: #d8d8d8; text-align: center; font-weight: bold; font-size: 12px; letter-spacing: .4px; }
         .novedad { font-size: 10.5px; }
-        .signature { margin-top: 24px; text-align: center; font-weight: bold; font-size: 12px; line-height: 1.4; page-break-inside: avoid; }
-        .signature .respect { letter-spacing: 5px; margin-bottom: 28px; }
-        .generated { margin-top: 8px; text-align: right; color: #666; font-size: 8px; }
+        .signature { margin-top: 14px; text-align: center; font-weight: bold; font-size: 12px; line-height: 1.3; page-break-inside: avoid; }
+        .signature .respect { letter-spacing: 5px; margin-bottom: 18px; }
+        .generated { margin-top: 2px; text-align: right; color: #666; font-size: 7px; }
     </style>
 </head>
 <body>

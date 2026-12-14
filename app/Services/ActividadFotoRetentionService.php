@@ -243,18 +243,20 @@ class ActividadFotoRetentionService
                 }
             });
 
-        Actividad::query()
-            ->whereNotNull('foto_archivo_zip_path')
-            ->whereNotNull('foto_archivada_at')
-            ->where('foto_archivada_at', '<=', $corte)
-            ->select('foto_archivo_zip_path')
-            ->distinct()
-            ->orderBy('foto_archivo_zip_path')
-            ->chunk(500, function ($actividades) use ($agregar) {
-                foreach ($actividades as $actividad) {
-                    $agregar($actividad->foto_archivo_zip_path);
-                }
-            });
+        if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+            Actividad::query()
+                ->whereNotNull('foto_archivo_zip_path')
+                ->whereNotNull('foto_archivada_at')
+                ->where('foto_archivada_at', '<=', $corte)
+                ->select('foto_archivo_zip_path')
+                ->distinct()
+                ->orderBy('foto_archivo_zip_path')
+                ->chunk(500, function ($actividades) use ($agregar) {
+                    foreach ($actividades as $actividad) {
+                        $agregar($actividad->foto_archivo_zip_path);
+                    }
+                });
+        }
 
         return array_keys($paths);
     }
@@ -292,7 +294,9 @@ class ActividadFotoRetentionService
                     $candidatas[$path] = $this->itemFoto($actividad, $foto, $path);
                 }
 
-                $principal = trim((string) $actividad->foto_path);
+                $principal = (bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)
+                    ? trim((string) $actividad->foto_path)
+                    : '';
 
                 if ($principal !== ''
                     && empty($paths[$principal])
@@ -343,11 +347,19 @@ class ActividadFotoRetentionService
                     });
             })
             ->where(function ($q) {
-                $q->where(function ($principal) {
+                if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+                    $q->where(function ($principal) {
                     $principal->whereNotNull('foto_path')
                         ->whereNull('foto_archivada_at')
                         ->whereNull('foto_eliminada_at');
-                })->orWhereHas('fotosTodas', function ($fotos) {
+                    })->orWhereHas('fotosTodas', function ($fotos) {
+                        $fotos->whereNotNull('foto_path')
+                            ->whereNull('foto_archivada_at')
+                            ->whereNull('foto_eliminada_at');
+                    });
+                    return;
+                }
+                $q->whereHas('fotosTodas', function ($fotos) {
                     $fotos->whereNotNull('foto_path')
                         ->whereNull('foto_archivada_at')
                         ->whereNull('foto_eliminada_at');
@@ -641,15 +653,17 @@ class ActividadFotoRetentionService
                 'updated_at' => $ahora,
             ]);
 
-        Actividad::query()
-            ->where('foto_path', $path)
-            ->whereNull('foto_archivada_at')
-            ->whereNull('foto_eliminada_at')
-            ->update([
-                'foto_path' => null,
-                'foto_eliminada_at' => $ahora,
-                'updated_at' => $ahora,
-            ]);
+        if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+            Actividad::query()
+                ->where('foto_path', $path)
+                ->whereNull('foto_archivada_at')
+                ->whereNull('foto_eliminada_at')
+                ->update([
+                    'foto_path' => null,
+                    'foto_eliminada_at' => $ahora,
+                    'updated_at' => $ahora,
+                ]);
+        }
     }
 
     private function marcarComoArchivada(string $path, string $zipPath, ?string $thumbnailPath, Carbon $ahora): void
@@ -665,17 +679,19 @@ class ActividadFotoRetentionService
                 'updated_at' => $ahora,
             ]);
 
-        Actividad::query()
-            ->where('foto_path', $path)
-            ->whereNull('foto_archivada_at')
-            ->whereNull('foto_eliminada_at')
-            ->update([
-                'foto_path' => null,
-                'foto_thumbnail_path' => $thumbnailPath,
-                'foto_archivo_zip_path' => $zipPath,
-                'foto_archivada_at' => $ahora,
-                'updated_at' => $ahora,
-            ]);
+        if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+            Actividad::query()
+                ->where('foto_path', $path)
+                ->whereNull('foto_archivada_at')
+                ->whereNull('foto_eliminada_at')
+                ->update([
+                    'foto_path' => null,
+                    'foto_thumbnail_path' => $thumbnailPath,
+                    'foto_archivo_zip_path' => $zipPath,
+                    'foto_archivada_at' => $ahora,
+                    'updated_at' => $ahora,
+                ]);
+        }
     }
 
     private function limpiarReferenciaZip(string $zipPath, Carbon $ahora): void
@@ -687,12 +703,14 @@ class ActividadFotoRetentionService
                 'updated_at' => $ahora,
             ]);
 
-        Actividad::query()
-            ->where('foto_archivo_zip_path', $zipPath)
-            ->update([
-                'foto_archivo_zip_path' => null,
-                'updated_at' => $ahora,
-            ]);
+        if ((bool) config('actividad_fotos.consolidation.legacy_pipeline_enabled', true)) {
+            Actividad::query()
+                ->where('foto_archivo_zip_path', $zipPath)
+                ->update([
+                    'foto_archivo_zip_path' => null,
+                    'updated_at' => $ahora,
+                ]);
+        }
     }
 
     private function deletePdfCacheForOriginal(string $fotoPath): void

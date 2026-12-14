@@ -80,6 +80,7 @@ class HomeController extends Controller
         $unidadFiltro = $this->resolverUnidadFiltroDirecto($unidadFiltro, $usuario);
         $hechoDelegacionSql = 'COALESCE(h.delegacion_id, u.delegacion_id)';
         $actividadDelegacionSql = 'COALESCE(a.delegacion_id, u.delegacion_id)';
+        $actividadFotoSql = $this->actividadFeedFotoPathSql();
 
         $hechosQ = DB::table('hechos as h')
             ->join('users as u', 'u.id', '=', 'h.created_by')
@@ -131,7 +132,7 @@ class HomeController extends Controller
                     END
                 ) as delegacion_nombre,
                 a.nombre as resumen,
-                COALESCE(a.foto_path, a.foto_thumbnail_path) as foto_path,
+                {$actividadFotoSql} as foto_path,
                 a.created_at as created_at
             ");
 
@@ -194,6 +195,8 @@ class HomeController extends Controller
                     $foto_url = $path;
                 } elseif ((string) $row->type === 'HECHO') {
                     $foto_url = app(HechoFotoStorage::class)->url($path);
+                } elseif ((string) $row->type === 'ACTIVIDAD') {
+                    $foto_url = route('actividades.fotos.principal_archivo', [$row->item_id, 'thumbnail']);
                 } else {
                     $foto_url = asset('storage/' . $path);
                 }
@@ -230,6 +233,31 @@ class HomeController extends Controller
             'items' => $mapped,
             'next_cursor' => $next_cursor,
         ];
+    }
+
+    private function actividadFeedFotoPathSql(): string
+    {
+        if ((string) config('actividad_fotos.consolidation.read_mode', 'hybrid') === 'legacy') {
+            return 'COALESCE(a.foto_thumbnail_path, a.foto_thumbnail_blob_path, a.foto_path, a.foto_blob_path)';
+        }
+        if (!Schema::hasTable('actividad_fotos')) {
+            return 'COALESCE(a.foto_thumbnail_path, a.foto_thumbnail_blob_path, a.foto_path, a.foto_blob_path)';
+        }
+        $principalOrder = Schema::hasColumn('actividad_fotos', 'es_principal')
+            ? 'af.es_principal DESC,' : '';
+        $legacy = (string) config('actividad_fotos.consolidation.read_mode', 'hybrid') === 'canonical'
+            ? '' : ', a.foto_thumbnail_path, a.foto_thumbnail_blob_path, a.foto_path, a.foto_blob_path';
+        return "COALESCE(
+            (SELECT COALESCE(af.foto_thumbnail_path, af.foto_thumbnail_blob_path) FROM actividad_fotos af
+             WHERE af.actividad_id = a.id AND af.foto_eliminada_at IS NULL
+               AND (af.foto_thumbnail_path IS NOT NULL OR af.foto_thumbnail_blob_path IS NOT NULL)
+             ORDER BY {$principalOrder} af.orden ASC, af.id ASC LIMIT 1),
+            (SELECT COALESCE(af.foto_path, af.foto_blob_path) FROM actividad_fotos af
+             WHERE af.actividad_id = a.id AND af.foto_eliminada_at IS NULL
+               AND (af.foto_path IS NOT NULL OR af.foto_blob_path IS NOT NULL)
+             ORDER BY {$principalOrder} af.orden ASC, af.id ASC LIMIT 1)
+            {$legacy}
+        )";
     }
 
     private function normalizaTextoOpcional($valor): ?string

@@ -81,8 +81,8 @@
                                 <option value="">Todos</option>
                                 @foreach($destacamentos as $destacamento)
                                     <option value="{{ $destacamento->id }}"
-                                            data-unidad="{{ $destacamento->unidad_id }}"
-                                            data-delegacion="{{ $destacamento->delegacion_id }}">
+                                            data-unidad="{{ $destacamento->unidad_id ?? '' }}"
+                                            data-delegacion="{{ $destacamento->delegacion_id ?? '' }}">
                                         {{ $destacamento->nombre }}
                                     </option>
                                 @endforeach

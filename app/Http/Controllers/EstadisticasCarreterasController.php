@@ -50,11 +50,21 @@ class EstadisticasCarreterasController extends Controller
             ->orderBy('nombre')
             ->get(['id', 'actividad_categoria_id', 'unidad_id', 'nombre']);
 
+        $destacamentoColumns = ['id', 'nombre'];
+        foreach (['unidad_id', 'delegacion_id'] as $column) {
+            if ($this->hasColumn('destacamentos', $column)) {
+                $destacamentoColumns[] = $column;
+            }
+        }
+
         $destacamentos = DB::table('destacamentos')
             ->where('activo', true)
-            ->when(!$puedeFiltrarUnidades, fn ($q) => $q->where('unidad_id', $unitId))
+            ->when(
+                !$puedeFiltrarUnidades && $this->hasColumn('destacamentos', 'unidad_id'),
+                fn ($q) => $q->where('unidad_id', $unitId)
+            )
             ->orderBy('nombre')
-            ->get(['id', 'unidad_id', 'delegacion_id', 'nombre']);
+            ->get($destacamentoColumns);
 
         return view('estadisticas_carreteras.index', [
             'carreterasUnitId' => $unitId,

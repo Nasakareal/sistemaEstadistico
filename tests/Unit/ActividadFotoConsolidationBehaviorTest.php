@@ -108,6 +108,140 @@ class ActividadFotoConsolidationBehaviorTest extends TestCase
         $this->assertSame('manual_required', DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->value('estado'));
     }
 
+    public function test_shared_zip_never_identifies_one_photo_among_different_entries(): void
+    {
+        $id = $this->activity(['foto_archivo_zip_path' => 'archivo/historico-compartido.zip']);
+        $first = $this->photo($id, [
+            'foto_path' => 'normal/entrada-1.jpg', 'foto_hash' => str_repeat('1', 64),
+            'foto_archivo_zip_path' => 'archivo/historico-compartido.zip',
+        ]);
+        $second = $this->photo($id, [
+            'foto_path' => 'normal/entrada-2.jpg', 'foto_hash' => str_repeat('2', 64),
+            'foto_archivo_zip_path' => 'archivo/historico-compartido.zip',
+        ]);
+
+        $this->artisan("actividades:fotos-consolidar --execute --sin-lock --activity-id={$id}")->assertExitCode(0);
+
+        $audit = DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->first();
+        $detail = json_decode($audit->detalle, true);
+        $this->assertSame('divergent', $audit->clasificacion);
+        $this->assertSame('manual_required', $audit->estado);
+        $this->assertSame([], $detail['candidate_photo_ids']);
+        $this->assertEqualsCanonicalizing([$first, $second], $detail['all_photo_ids']);
+        $this->assertSame(0, DB::table('actividad_fotos')->where('actividad_id', $id)->where('es_principal', 1)->count());
+    }
+
+    public function test_matching_original_path_with_different_hash_is_contradictory(): void
+    {
+        $id = $this->activity([
+            'foto_path' => 'actividades/misma-ruta.jpg',
+            'foto_hash' => str_repeat('a', 64),
+        ]);
+        $photoId = $this->photo($id, [
+            'foto_path' => 'actividades/misma-ruta.jpg',
+            'foto_hash' => str_repeat('b', 64),
+        ]);
+
+        $this->artisan("actividades:fotos-consolidar --execute --sin-lock --activity-id={$id}")->assertExitCode(0);
+
+        $audit = DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->first();
+        $detail = json_decode($audit->detalle, true);
+        $this->assertSame('manual_required', $audit->estado);
+        $this->assertContains($photoId, $detail['contradictory_photo_ids']);
+        $this->assertSame('actividades/misma-ruta.jpg', DB::table('actividades')->where('id', $id)->value('foto_path'));
+        $this->assertSame(0, DB::table('actividad_fotos')->where('id', $photoId)->value('es_principal'));
+    }
+
+    public function test_thumbnail_match_is_only_auxiliary_and_deleted_photo_is_never_restored(): void
+    {
+        $id = $this->activity(['foto_thumbnail_path' => 'thumbs/compartida.jpg']);
+        $photoId = $this->photo($id, [
+            'foto_path' => 'normal/eliminada.jpg',
+            'foto_thumbnail_path' => 'thumbs/compartida.jpg',
+            'foto_eliminada_at' => now(),
+        ]);
+        $auxiliaryId = $this->photo($id, [
+            'foto_path' => 'normal/activa.jpg',
+            'foto_thumbnail_path' => 'thumbs/compartida.jpg',
+        ]);
+
+        $this->artisan("actividades:fotos-consolidar --execute --sin-lock --activity-id={$id}")->assertExitCode(0);
+
+        $photo = DB::table('actividad_fotos')->find($photoId);
+        $audit = DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->first();
+        $detail = json_decode($audit->detalle, true);
+        $this->assertNotNull($photo->foto_eliminada_at);
+        $this->assertSame(0, (int) $photo->es_principal);
+        $this->assertSame(0, (int) DB::table('actividad_fotos')->where('id', $auxiliaryId)->value('es_principal'));
+        $this->assertContains($auxiliaryId, $detail['auxiliary_photo_ids']);
+        $this->assertSame('manual_required', $audit->estado);
+    }
+
+    public function test_archived_match_remains_archived_when_selected(): void
+    {
+        $archivedAt = now()->subDay();
+        $id = $this->activity([
+            'foto_hash' => str_repeat('d', 64),
+            'foto_archivada_at' => $archivedAt,
+            'foto_archivo_zip_path' => 'archivo/actividad.zip',
+        ]);
+        $photoId = $this->photo($id, [
+            'foto_hash' => str_repeat('d', 64),
+            'foto_archivada_at' => $archivedAt,
+            'foto_archivo_zip_path' => 'archivo/actividad.zip',
+        ]);
+
+        $this->artisan("actividades:fotos-consolidar --execute --sin-lock --activity-id={$id}")->assertExitCode(0);
+
+        $photo = DB::table('actividad_fotos')->find($photoId);
+        $this->assertNotNull($photo->foto_archivada_at);
+        $this->assertSame(1, (int) $photo->es_principal);
+        $this->assertSame('resolved', DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->value('estado'));
+    }
+
+    public function test_old_unique_match_is_moved_to_explicit_review_without_trusting_mirror(): void
+    {
+        $id = $this->activity([
+            'foto_path' => 'normal/espejo-actual.jpg',
+            'foto_hash' => str_repeat('c', 64),
+        ]);
+        $photoId = $this->photo($id, [
+            'foto_path' => 'normal/espejo-actual.jpg',
+            'foto_hash' => str_repeat('c', 64),
+            'es_principal' => 1,
+            'principal_actividad_id' => $id,
+        ]);
+        $originalFingerprint = str_repeat('f', 64);
+        DB::table('actividad_foto_consolidaciones')->insert([
+            'actividad_id' => $id, 'actividad_foto_id' => $photoId,
+            'clasificacion' => 'unique_match', 'estado' => 'resolved',
+            'origen_fingerprint' => $originalFingerprint, 'intentos' => 1,
+            'detalle' => null, 'resuelto_at' => now(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->artisan('actividades:fotos-consolidar --execute --recheck-resolved-unique --sin-lock --limit=10')
+            ->assertExitCode(0);
+        $audit = DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->first();
+        $detail = json_decode($audit->detalle, true);
+        $this->assertSame('unique_match_review', $audit->clasificacion);
+        $this->assertSame('manual_required', $audit->estado);
+        $this->assertSame($originalFingerprint, $audit->origen_fingerprint);
+        $this->assertTrue($detail['requires_explicit_resolution']);
+        $this->assertSame($photoId, (int) $audit->actividad_foto_id);
+
+        $this->artisan('actividades:fotos-consolidar --execute --sin-lock --limit=10')->assertExitCode(0);
+        $this->assertSame('manual_required', DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->value('estado'));
+
+        $this->artisan("actividades:fotos-consolidar --execute --sin-lock --activity-id={$id} --import-legacy")
+            ->assertExitCode(1);
+        $this->assertSame(1, DB::table('actividad_fotos')->where('actividad_id', $id)->count());
+        $this->assertSame('manual_required', DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->value('estado'));
+
+        $this->artisan("actividades:fotos-consolidar --execute --sin-lock --activity-id={$id} --principal-photo-id={$photoId}")
+            ->assertExitCode(0);
+        $this->assertSame('resolved', DB::table('actividad_foto_consolidaciones')->where('actividad_id', $id)->value('estado'));
+    }
+
     public function test_pending_ambiguity_is_rechecked_without_rewriting_unchanged_audit(): void
     {
         $hash = str_repeat('9', 64);

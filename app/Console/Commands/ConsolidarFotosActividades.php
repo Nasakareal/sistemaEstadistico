@@ -23,6 +23,7 @@ class ConsolidarFotosActividades extends Command
         {--activity-id= : Procesa exclusivamente una actividad}
         {--principal-photo-id= : Resolución manual: elige una hija existente}
         {--import-legacy : Resolución manual: importa la referencia legacy divergente}
+        {--recheck-resolved-unique : Pasa a revisión explícita vinculaciones unique_match anteriores a evidencia v2}
         {--json : Emite resumen JSON}
         {--sin-lock : Uso interno/pruebas}';
 
@@ -31,13 +32,21 @@ class ConsolidarFotosActividades extends Command
     private array $metrics = [
         'scanned' => 0, 'legacy_only' => 0, 'unique_match' => 0,
         'multiple_match' => 0, 'divergent' => 0, 'inserted' => 0,
-        'linked' => 0, 'manual' => 0, 'skipped' => 0, 'errors' => 0,
+        'linked' => 0, 'manual' => 0, 'review_required' => 0, 'skipped' => 0, 'errors' => 0,
     ];
 
     private int $lastProcessedId = 0;
 
     public function handle(ActividadFotoPipelineLock $pipelineLock, ActividadFotoPrincipalService $principals): int
     {
+        $this->metrics = [
+            'scanned' => 0, 'legacy_only' => 0, 'unique_match' => 0,
+            'multiple_match' => 0, 'divergent' => 0, 'inserted' => 0,
+            'linked' => 0, 'manual' => 0, 'review_required' => 0,
+            'skipped' => 0, 'errors' => 0,
+        ];
+        $this->lastProcessedId = 0;
+
         if (!$this->schemaReady()) {
             $this->error('Ejecuta primero las migraciones de consolidación.');
             return self::FAILURE;
@@ -64,6 +73,13 @@ class ConsolidarFotosActividades extends Command
 
             if ($id = (int) $this->option('activity-id')) {
                 $query->whereKey($id);
+            } elseif ($this->option('recheck-resolved-unique')) {
+                $query->whereExists(function ($sub) {
+                    $sub->selectRaw('1')->from('actividad_foto_consolidaciones as afc')
+                        ->whereColumn('afc.actividad_id', 'actividades.id')
+                        ->where('afc.estado', 'resolved')
+                        ->where('afc.clasificacion', 'unique_match');
+                });
             } else {
                 // Los casos manual_required siguen siendo trabajo pendiente y
                 // deben reevaluarse si una captura concurrente elimina la
@@ -113,13 +129,44 @@ class ConsolidarFotosActividades extends Command
             $activity = Actividad::query()->lockForUpdate()->findOrFail($activityId);
             $photos = ActividadFoto::query()->where('actividad_id', $activityId)->lockForUpdate()->orderBy('orden')->orderBy('id')->get();
             $fingerprint = $this->fingerprint($activity);
-            $matches = $photos->filter(fn (ActividadFoto $photo) => $this->matches($activity, $photo))->values();
+            $legacyIdentity = $this->identitySnapshot($activity);
+            $previousAudit = ActividadFotoConsolidacion::query()->where('actividad_id', $activityId)->lockForUpdate()->first();
+
+            if ($this->option('recheck-resolved-unique')) {
+                $detail = (array) optional($previousAudit)->detalle;
+                if (!$previousAudit || $previousAudit->estado !== 'resolved' || $previousAudit->clasificacion !== 'unique_match'
+                    || (int) ($detail['evidence_version'] ?? 0) >= 2) {
+                    $this->metrics['skipped']++;
+                    return;
+                }
+                $this->metrics['review_required']++;
+                if ($execute) {
+                    $this->markLegacyUniqueForExplicitReview($previousAudit);
+                }
+                return;
+            }
+
+            $previousDetail = (array) optional($previousAudit)->detalle;
+            if ($previousAudit && $previousAudit->estado === 'manual_required'
+                && !empty($previousDetail['requires_explicit_resolution'])
+                && !$manualPhotoId && !$importLegacy) {
+                $this->metrics['review_required']++;
+                return;
+            }
+
+            $evidence = $photos->mapWithKeys(fn (ActividadFoto $photo) => [
+                $photo->id => $this->compareEvidence($activity, $photo),
+            ]);
+            $matches = $photos->filter(fn (ActividadFoto $photo) => ($evidence[$photo->id]['status'] ?? '') === 'match')->values();
 
             if ($manualPhotoId || $importLegacy) {
                 if (!$execute || !(int) $this->option('activity-id')) {
                     throw new \RuntimeException('La resolución manual requiere --execute y --activity-id.');
                 }
                 if ($importLegacy) {
+                    if (!empty($previousDetail['requires_explicit_resolution'])) {
+                        throw new \RuntimeException('La referencia legacy original ya fue sobrescrita; use --principal-photo-id, no --import-legacy.');
+                    }
                     $previous = ActividadFotoConsolidacion::query()
                         ->where('actividad_id', $activity->id)
                         ->where('estado', 'resolved')
@@ -135,6 +182,9 @@ class ConsolidarFotosActividades extends Command
                 if (!$target) {
                     throw new \RuntimeException('La fotografía elegida no pertenece a la actividad.');
                 }
+                if ($target->foto_eliminada_at) {
+                    throw new \RuntimeException('Una fotografía eliminada no puede convertirse en principal.');
+                }
                 $this->setPrincipal($activity, $target, $principals);
                 $this->audit($activity, 'manual', 'resolved', $target, $fingerprint, ['selected_by_option' => true]);
                 $this->metrics['manual']++;
@@ -146,8 +196,14 @@ class ConsolidarFotosActividades extends Command
                 $this->metrics[$classification]++;
                 if ($execute) {
                     $target = $this->insertLegacy($activity, $photos);
-                    $this->setPrincipal($activity, $target, $principals);
-                    $this->audit($activity, $classification, 'resolved', $target, $fingerprint);
+                    if (!$target->foto_eliminada_at) {
+                        $this->setPrincipal($activity, $target, $principals);
+                    }
+                    $this->audit($activity, $classification, 'resolved', $target, $fingerprint, [
+                        'evidence_version' => 2,
+                        'legacy_identity' => $legacyIdentity,
+                        'inactive_legacy' => (bool) $target->foto_eliminada_at,
+                    ]);
                     $this->metrics['inserted']++;
                 }
                 return;
@@ -159,7 +215,11 @@ class ConsolidarFotosActividades extends Command
                 if ($execute) {
                     $target = $matches->first();
                     $this->setPrincipal($activity, $target, $principals);
-                    $this->audit($activity, $classification, 'resolved', $target, $fingerprint);
+                    $this->audit($activity, $classification, 'resolved', $target, $fingerprint, [
+                        'evidence_version' => 2,
+                        'legacy_identity' => $legacyIdentity,
+                        'match_evidence' => $evidence[$target->id],
+                    ]);
                     $this->metrics['linked']++;
                 }
                 return;
@@ -170,6 +230,11 @@ class ConsolidarFotosActividades extends Command
             if ($execute) {
                 $this->audit($activity, $classification, 'manual_required', null, $fingerprint, [
                     'candidate_photo_ids' => $matches->pluck('id')->all(),
+                    'auxiliary_photo_ids' => $evidence->filter(fn ($item) => ($item['status'] ?? '') === 'auxiliary')->keys()->values()->all(),
+                    'contradictory_photo_ids' => $evidence->filter(fn ($item) => ($item['status'] ?? '') === 'contradictory')->keys()->values()->all(),
+                    'evidence_version' => 2,
+                    'legacy_identity' => $legacyIdentity,
+                    'evidence' => $evidence->all(),
                     'all_photo_ids' => $photos->pluck('id')->all(),
                 ]);
             }
@@ -204,16 +269,94 @@ class ConsolidarFotosActividades extends Command
         $principals->syncLegacyMirror($activity, $target);
     }
 
-    private function matches(Actividad $activity, ActividadFoto $photo): bool
+    private function compareEvidence(Actividad $activity, ActividadFoto $photo): array
     {
-        foreach (['foto_path', 'foto_blob_path', 'foto_thumbnail_path', 'foto_thumbnail_blob_path', 'foto_archivo_zip_path', 'foto_hash'] as $field) {
-            $left = trim((string) $activity->getAttribute($field));
-            $right = trim((string) $photo->getAttribute($field));
-            if ($left !== '' && $right !== '' && hash_equals($left, $right)) {
-                return true;
+        if ($photo->foto_eliminada_at) {
+            return ['status' => 'ineligible', 'reason' => 'deleted'];
+        }
+        if ($photo->foto_archivada_at && !$activity->foto_archivada_at) {
+            return ['status' => 'ineligible', 'reason' => 'archived_state_conflict'];
+        }
+
+        $matched = [];
+        $contradictions = [];
+        $hashLeft = $this->identityValue('foto_hash', $activity->foto_hash);
+        $hashRight = $this->identityValue('foto_hash', $photo->foto_hash);
+        $hashComparable = $hashLeft !== '' && $hashRight !== '';
+
+        foreach (['foto_path', 'foto_blob_path'] as $field) {
+            $left = $this->identityValue($field, $activity->getAttribute($field));
+            $right = $this->identityValue($field, $photo->getAttribute($field));
+            if ($left === '' || $right === '') continue;
+            if (hash_equals($left, $right)) {
+                $matched[] = $field;
+            } else {
+                $contradictions[] = $field;
             }
         }
-        return false;
+
+        $auxiliary = [];
+        foreach (['foto_thumbnail_path', 'foto_thumbnail_blob_path'] as $field) {
+            $left = $this->identityValue($field, $activity->getAttribute($field));
+            $right = $this->identityValue($field, $photo->getAttribute($field));
+            if ($left !== '' && $right !== '' && hash_equals($left, $right)) $auxiliary[] = $field;
+        }
+
+        if ($hashComparable) {
+            if (!hash_equals($hashLeft, $hashRight)) {
+                return ['status' => 'contradictory', 'matched' => $matched, 'contradictions' => array_merge(['foto_hash'], $contradictions), 'auxiliary' => $auxiliary];
+            }
+            // SHA-256 idéntico identifica el mismo contenido aunque la ruta
+            // haya cambiado; las diferencias de ruta quedan auditadas.
+            return ['status' => 'match', 'matched' => array_merge(['foto_hash'], $matched), 'contradictions' => [], 'path_disagreements' => $contradictions, 'auxiliary' => $auxiliary];
+        }
+
+        if ($contradictions) {
+            return ['status' => 'contradictory', 'matched' => $matched, 'contradictions' => $contradictions, 'auxiliary' => $auxiliary];
+        }
+        if ($matched) {
+            return ['status' => 'match', 'matched' => $matched, 'contradictions' => [], 'auxiliary' => $auxiliary];
+        }
+        if ($auxiliary) {
+            return ['status' => 'auxiliary', 'matched' => [], 'contradictions' => [], 'auxiliary' => $auxiliary];
+        }
+        return ['status' => 'none', 'matched' => [], 'contradictions' => [], 'auxiliary' => []];
+    }
+
+    private function identitySnapshot(Actividad $activity): array
+    {
+        $values = [];
+        foreach (['foto_hash', 'foto_path', 'foto_blob_path', 'foto_thumbnail_path', 'foto_thumbnail_blob_path', 'foto_archivada_at', 'foto_eliminada_at'] as $field) {
+            $value = $activity->getAttribute($field);
+            $values[$field] = $value instanceof \DateTimeInterface ? $value->format(DATE_ATOM) : $value;
+        }
+        return $values;
+    }
+
+    private function identityValue(string $field, $value): string
+    {
+        $value = trim((string) $value);
+        if ($field === 'foto_hash') return strtolower($value);
+        return ltrim(str_replace('\\', '/', $value), '/');
+    }
+
+    private function markLegacyUniqueForExplicitReview(ActividadFotoConsolidacion $audit): void
+    {
+        $originalFingerprint = (string) $audit->origen_fingerprint;
+        $audit->forceFill([
+            'clasificacion' => 'unique_match_review',
+            'estado' => 'manual_required',
+            'intentos' => ((int) $audit->intentos) + 1,
+            'ultimo_error' => null,
+            'detalle' => [
+                'evidence_version' => 1,
+                'requires_explicit_resolution' => true,
+                'reason' => 'legacy_reference_was_overwritten_before_evidence_v2',
+                'previous_photo_id' => $audit->actividad_foto_id,
+                'original_fingerprint' => $originalFingerprint,
+            ],
+            'resuelto_at' => null,
+        ])->save();
     }
 
     private function fingerprint(Actividad $activity): string
@@ -256,6 +399,10 @@ class ConsolidarFotosActividades extends Command
         $activity = Actividad::query()->find($activityId);
         if (!$activity) return;
         $audit = ActividadFotoConsolidacion::query()->firstOrNew(['actividad_id' => $activityId]);
+        if ($audit->exists && $audit->estado === 'manual_required'
+            && !empty(((array) $audit->detalle)['requires_explicit_resolution'])) {
+            return;
+        }
         $audit->fill([
             'clasificacion' => 'error', 'estado' => 'retry',
             'origen_fingerprint' => $this->fingerprint($activity),

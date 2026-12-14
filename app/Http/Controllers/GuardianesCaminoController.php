@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\Actividad;
 use App\Models\Operativo;
 use App\Models\OperativoCatalogo;
 use App\Models\OperativoDispositivo;
+use App\Models\Unidad;
 use App\Services\GuardianesCaminoRevisionService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -304,7 +306,26 @@ class GuardianesCaminoController extends Controller
         ->paginate(20)
         ->withQueryString();
 
-        return view('guardianes_camino.index', compact('operativo', 'dispositivos', 'fecha'));
+        $resumenDispositivos = $this->obtenerResumenPorFecha((int) $operativo->id, $fecha);
+        $totalesDispositivos = $this->obtenerTotalesGeneralesPorFecha((int) $operativo->id, $fecha);
+        $unidadCarreterasId = (int) Unidad::query()
+            ->where('slug', 'carreteras')
+            ->value('id');
+
+        $resumenActividades = Actividad::query()
+            ->where('unidad_org_id', $unidadCarreterasId)
+            ->whereDate('fecha', $fecha)
+            ->selectRaw('COUNT(*) AS registros, COALESCE(SUM(cantidad), 0) AS cantidad')
+            ->first();
+
+        return view('guardianes_camino.index', compact(
+            'operativo',
+            'dispositivos',
+            'fecha',
+            'resumenDispositivos',
+            'totalesDispositivos',
+            'resumenActividades'
+        ));
     }
 
     public function pendientesRevision(Request $request)

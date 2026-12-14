@@ -25,13 +25,56 @@ class EstadisticasCarreterasController extends Controller
     public function index(Request $request)
     {
         $unitId = $this->carreterasUnitId();
+        $puedeFiltrarUnidades = $this->canFilterUnits($request->user());
+
+        $unidades = DB::table('unidades')
+            ->when($this->hasColumn('unidades', 'activa'), fn ($q) => $q->where('activa', 1))
+            ->when(!$puedeFiltrarUnidades, fn ($q) => $q->where('id', $unitId))
+            ->where('id', '<>', 3)
+            ->orderBy('nombre')
+            ->get(['id', 'nombre', 'slug']);
+
+        $categorias = DB::table('actividad_categorias')
+            ->where('activo', 1)
+            ->when(!$puedeFiltrarUnidades, function ($q) use ($unitId) {
+                $q->where(fn ($scope) => $scope->whereNull('unidad_id')->orWhere('unidad_id', $unitId));
+            })
+            ->orderBy('nombre')
+            ->get(['id', 'unidad_id', 'nombre']);
+
+        $subcategorias = DB::table('actividad_subcategorias')
+            ->where('activo', 1)
+            ->when(!$puedeFiltrarUnidades, function ($q) use ($unitId) {
+                $q->where(fn ($scope) => $scope->whereNull('unidad_id')->orWhere('unidad_id', $unitId));
+            })
+            ->orderBy('nombre')
+            ->get(['id', 'actividad_categoria_id', 'unidad_id', 'nombre']);
+
+        $destacamentos = DB::table('destacamentos')
+            ->where('activo', true)
+            ->when(!$puedeFiltrarUnidades, fn ($q) => $q->where('unidad_id', $unitId))
+            ->orderBy('nombre')
+            ->get(['id', 'unidad_id', 'delegacion_id', 'nombre']);
 
         return view('estadisticas_carreteras.index', [
-            'destacamentos' => DB::table('destacamentos')
-                ->where('unidad_id', $unitId)
-                ->where('activo', true)
+            'carreterasUnitId' => $unitId,
+            'puedeFiltrarUnidades' => $puedeFiltrarUnidades,
+            'unidadesFiltro' => $unidades,
+            'delegaciones' => DB::table('delegaciones')
+                ->where('activa', 1)
                 ->orderBy('nombre')
                 ->get(['id', 'nombre']),
+            'destacamentos' => $destacamentos,
+            'categorias' => $categorias,
+            'subcategorias' => $subcategorias,
+            'articulos' => $this->hasTable('licencia_punto_infracciones')
+                ? DB::table('licencia_punto_infracciones')->whereNotNull('articulo')->where('articulo', '<>', '')
+                    ->distinct()->orderBy('articulo')->pluck('articulo')
+                : collect(),
+            'municipios' => DB::table('actividades')
+                ->whereNotNull('municipio')->where('municipio', '<>', '')
+                ->when(!$puedeFiltrarUnidades, fn ($q) => $q->where('unidad_org_id', $unitId))
+                ->distinct()->orderBy('municipio')->pluck('municipio'),
         ]);
     }
 
@@ -1373,7 +1416,7 @@ class EstadisticasCarreterasController extends Controller
             ->where('operativo_dispositivos.estado_revision', 'aprobado');
 
         $this->applyOperativosDateFilter($q, $request);
-        $this->applyOperativosVisibilityScope($q, $request->user());
+        $this->applyOperativosVisibilityScope($q, $request, $request->user());
 
         if ($request->filled('operativo_catalogo_id')) {
             $catalogoId = (int) $request->query('operativo_catalogo_id');
@@ -1384,6 +1427,12 @@ class EstadisticasCarreterasController extends Controller
             $q->where('operativo_dispositivos.destacamento_id', (int) $request->query('destacamento_id'));
         }
 
+        if ($request->filled('delegacion_id')) {
+            $q->where('operativo_dispositivos.delegacion_id', (int) $request->query('delegacion_id'));
+        }
+
+        $this->applyTimeFilter($q, $request, 'operativo_dispositivos.hora');
+
         return $q;
     }
 
@@ -1392,7 +1441,7 @@ class EstadisticasCarreterasController extends Controller
         $q = DB::table('puestas_disposicion');
 
         $this->applyPuestasDateFilter($q, $request);
-        $this->applyPuestasVisibilityScope($q, $request->user());
+        $this->applyPuestasVisibilityScope($q, $request, $request->user());
 
         if ($request->filled('motivo')) {
             $q->where('puestas_disposicion.motivo', strtoupper(trim((string) $request->query('motivo'))));
@@ -1408,14 +1457,19 @@ class EstadisticasCarreterasController extends Controller
         }
 
         $this->applyPuestasDetachmentFilter($q, $request);
+        $this->applyPuestasAnalyticalFilters($q, $request, true);
 
         return $q;
     }
 
     private function baseActividadesQuery(Request $request)
     {
-        $q = DB::table('actividades')
-            ->where('actividades.unidad_org_id', $this->carreterasUnitId());
+        $q = DB::table('actividades');
+
+        $unidadId = $this->filterUnitId($request);
+        if ($unidadId !== null) {
+            $q->where('actividades.unidad_org_id', $unidadId);
+        }
 
         $desde = trim((string) $request->query('desde', ''));
         $hasta = trim((string) $request->query('hasta', ''));
@@ -1428,13 +1482,24 @@ class EstadisticasCarreterasController extends Controller
 
         foreach ([
             'actividad_categoria_id' => 'actividades.actividad_categoria_id',
+            'actividad_subcategoria_id' => 'actividades.actividad_subcategoria_id',
+            'delegacion_id' => 'actividades.delegacion_id',
             'destacamento_id' => 'actividades.destacamento_id',
             'estado_revision' => 'actividades.estado_revision',
+            'municipio' => 'actividades.municipio',
         ] as $parameter => $column) {
             $value = trim((string) $request->query($parameter, ''));
             if ($value !== '') {
                 $q->where($column, $value);
             }
+        }
+
+        $this->applyTimeFilter($q, $request, 'actividades.hora');
+        $this->applyActivityAgeFilter($q, $request);
+
+        $articulo = trim((string) $request->query('articulo', ''));
+        if ($articulo !== '') {
+            $this->applyArticleFilter($q, $articulo, 'actividades.infracciones_actividad');
         }
 
         return $q;
@@ -1446,7 +1511,7 @@ class EstadisticasCarreterasController extends Controller
             ->join('puestas_disposicion', 'puestas_disposicion.id', '=', 'puestas_disposicion_personas.puesta_disposicion_id');
 
         $this->applyPuestasDateFilter($q, $request);
-        $this->applyPuestasVisibilityScope($q, $request->user());
+        $this->applyPuestasVisibilityScope($q, $request, $request->user());
 
         if ($request->filled('motivo')) {
             $q->where('puestas_disposicion.motivo', strtoupper(trim((string) $request->query('motivo'))));
@@ -1457,6 +1522,8 @@ class EstadisticasCarreterasController extends Controller
         }
 
         $this->applyPuestasDetachmentFilter($q, $request);
+        $this->applyPuestasAnalyticalFilters($q, $request, false);
+        $this->applyAgeRange($q, $request, 'puestas_disposicion_personas');
 
         return $q;
     }
@@ -1467,7 +1534,7 @@ class EstadisticasCarreterasController extends Controller
             ->join('puestas_disposicion', 'puestas_disposicion.id', '=', 'puestas_disposicion_vehiculos.puesta_disposicion_id');
 
         $this->applyPuestasDateFilter($q, $request);
-        $this->applyPuestasVisibilityScope($q, $request->user());
+        $this->applyPuestasVisibilityScope($q, $request, $request->user());
 
         if ($request->filled('motivo')) {
             $q->where('puestas_disposicion.motivo', strtoupper(trim((string) $request->query('motivo'))));
@@ -1478,6 +1545,7 @@ class EstadisticasCarreterasController extends Controller
         }
 
         $this->applyPuestasDetachmentFilter($q, $request);
+        $this->applyPuestasAnalyticalFilters($q, $request, true);
 
         return $q;
     }
@@ -1488,7 +1556,7 @@ class EstadisticasCarreterasController extends Controller
             ->join('puestas_disposicion', 'puestas_disposicion.id', '=', 'puestas_disposicion_objetos.puesta_disposicion_id');
 
         $this->applyPuestasDateFilter($q, $request);
-        $this->applyPuestasVisibilityScope($q, $request->user());
+        $this->applyPuestasVisibilityScope($q, $request, $request->user());
 
         if ($request->filled('motivo')) {
             $q->where('puestas_disposicion.motivo', strtoupper(trim((string) $request->query('motivo'))));
@@ -1499,6 +1567,7 @@ class EstadisticasCarreterasController extends Controller
         }
 
         $this->applyPuestasDetachmentFilter($q, $request);
+        $this->applyPuestasAnalyticalFilters($q, $request, true);
 
         return $q;
     }
@@ -1508,6 +1577,151 @@ class EstadisticasCarreterasController extends Controller
         if ($request->filled('destacamento_id')) {
             $query->where('puestas_disposicion.destacamento_id', (int) $request->query('destacamento_id'));
         }
+    }
+
+    private function applyPuestasAnalyticalFilters($query, Request $request, bool $filterByRelatedAge): void
+    {
+        if ($request->filled('delegacion_id')) {
+            $query->where('puestas_disposicion.delegacion_id', (int) $request->query('delegacion_id'));
+        }
+
+        $activityFilters = array_filter([
+            'actividad_categoria_id' => trim((string) $request->query('actividad_categoria_id', '')),
+            'actividad_subcategoria_id' => trim((string) $request->query('actividad_subcategoria_id', '')),
+            'municipio' => trim((string) $request->query('municipio', '')),
+        ], fn ($value) => $value !== '');
+
+        if ($activityFilters !== []) {
+            if ($this->hasColumn('puestas_disposicion', 'actividad_id')) {
+                $query->whereExists(function ($actividad) use ($activityFilters) {
+                    $actividad->selectRaw('1')
+                        ->from('actividades as actividad_puesta')
+                        ->whereColumn('actividad_puesta.id', 'puestas_disposicion.actividad_id');
+
+                    foreach ($activityFilters as $field => $value) {
+                        $actividad->where('actividad_puesta.' . $field, $value);
+                    }
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
+        $articulo = trim((string) $request->query('articulo', ''));
+        if ($articulo !== '') {
+            if ($this->hasColumn('puestas_disposicion', 'actividad_id')) {
+                $query->whereExists(function ($actividad) use ($articulo) {
+                    $actividad->selectRaw('1')
+                        ->from('actividades as actividad_puesta_articulo')
+                        ->whereColumn('actividad_puesta_articulo.id', 'puestas_disposicion.actividad_id');
+                    $this->applyArticleFilter($actividad, $articulo, 'actividad_puesta_articulo.infracciones_actividad');
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+
+        if ($filterByRelatedAge && $this->hasAgeFilter($request)) {
+            if ($this->hasTable('puestas_disposicion_personas')) {
+                $query->whereExists(function ($personas) use ($request) {
+                    $personas->selectRaw('1')
+                        ->from('puestas_disposicion_personas as persona_edad_puesta')
+                        ->whereColumn('persona_edad_puesta.puesta_disposicion_id', 'puestas_disposicion.id');
+                    $this->applyAgeRange($personas, $request, 'persona_edad_puesta');
+                });
+            } else {
+                $query->whereRaw('1 = 0');
+            }
+        }
+    }
+
+    private function applyActivityAgeFilter($query, Request $request): void
+    {
+        if (!$this->hasAgeFilter($request)) {
+            return;
+        }
+
+        if (!$this->hasTable('actividad_personas')) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $query->whereExists(function ($personas) use ($request) {
+            $personas->selectRaw('1')
+                ->from('actividad_personas as persona_edad_actividad')
+                ->whereColumn('persona_edad_actividad.actividad_id', 'actividades.id');
+            $this->applyAgeRange($personas, $request, 'persona_edad_actividad');
+        });
+    }
+
+    private function hasAgeFilter(Request $request): bool
+    {
+        return trim((string) $request->query('edad_min', '')) !== ''
+            || trim((string) $request->query('edad_max', '')) !== '';
+    }
+
+    private function applyAgeRange($query, Request $request, string $alias): void
+    {
+        $min = trim((string) $request->query('edad_min', ''));
+        $max = trim((string) $request->query('edad_max', ''));
+
+        if ($min !== '' && is_numeric($min)) {
+            $query->where($alias . '.edad', '>=', max(0, (int) $min));
+        }
+        if ($max !== '' && is_numeric($max)) {
+            $query->where($alias . '.edad', '<=', min(130, (int) $max));
+        }
+    }
+
+    private function applyArticleFilter($query, string $articulo, string $jsonColumn): void
+    {
+        if (!$this->hasTable('licencia_punto_infracciones')) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $ids = DB::table('licencia_punto_infracciones')
+            ->where('articulo', $articulo)
+            ->pluck('id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        if ($ids === []) {
+            $query->whereRaw('1 = 0');
+            return;
+        }
+
+        $query->where(function ($articles) use ($ids, $articulo, $jsonColumn) {
+            foreach ($ids as $id) {
+                $articles->orWhereRaw("JSON_CONTAINS({$jsonColumn}, ?)", [json_encode(['id' => $id])]);
+            }
+            $articles->orWhereRaw("JSON_SEARCH({$jsonColumn}, 'one', ?, NULL, '$[*].articulo') IS NOT NULL", [$articulo]);
+        });
+    }
+
+    private function applyTimeFilter($query, Request $request, string $column): void
+    {
+        $desde = $this->normalizeHour($request->query('hora_desde', ''));
+        $hasta = $this->normalizeHour($request->query('hora_hasta', ''));
+
+        if ($desde !== null) {
+            $query->whereTime($column, '>=', $desde);
+        }
+        if ($hasta !== null) {
+            $query->whereTime($column, '<=', $hasta);
+        }
+    }
+
+    private function normalizeHour($value): ?string
+    {
+        $value = trim((string) $value);
+        if (preg_match('/^\d{2}:\d{2}$/', $value)) {
+            return $value . ':00';
+        }
+        if (preg_match('/^\d{2}:\d{2}:\d{2}$/', $value)) {
+            return $value;
+        }
+        return null;
     }
 
     private function applyOperativosDateFilter($q, Request $request): void
@@ -1536,6 +1750,8 @@ class EstadisticasCarreterasController extends Controller
         } elseif ($hasta !== '') {
             $q->whereDate('puestas_disposicion.fecha_puesta', '<=', $hasta);
         }
+
+        $this->applyTimeFilter($q, $request, 'puestas_disposicion.hora_puesta');
     }
 
     private function applySearchOperativos($q, Request $request): void
@@ -1867,23 +2083,19 @@ class EstadisticasCarreterasController extends Controller
         return round((($actual - $anterior) / $anterior) * 100, 1);
     }
 
-    private function applyOperativosVisibilityScope($query, $usuario): void
+    private function applyOperativosVisibilityScope($query, Request $request, $usuario): void
     {
         if (!$usuario) {
             $query->whereRaw('1=0');
             return;
         }
 
-        $unidadCarreterasId = $this->carreterasUnitId();
-        $query->where('operativo_dispositivos.unidad_org_id', $unidadCarreterasId);
-
-        if ($usuario->hasRole('Superadmin')) {
-            return;
+        $unidadId = $this->filterUnitId($request, $usuario);
+        if ($unidadId !== null) {
+            $query->where('operativo_dispositivos.unidad_org_id', $unidadId);
         }
 
-        $unidadId = (int) ($usuario->unidad_id ?? 0);
-        if ($unidadId !== $unidadCarreterasId) {
-            $query->whereRaw('1=0');
+        if ($this->canFilterUnits($usuario)) {
             return;
         }
 
@@ -1892,7 +2104,7 @@ class EstadisticasCarreterasController extends Controller
         }
     }
 
-    private function applyPuestasVisibilityScope($query, $usuario): void
+    private function applyPuestasVisibilityScope($query, Request $request, $usuario): void
     {
         PuestaDisposicion::applyVisibleScope($query);
 
@@ -1901,15 +2113,12 @@ class EstadisticasCarreterasController extends Controller
             return;
         }
 
-        $unidadCarreterasId = $this->carreterasUnitId();
-        $query->where('puestas_disposicion.unidad_id', $unidadCarreterasId);
-
-        if ($usuario->hasRole('Superadmin')) {
-            return;
+        $unidadId = $this->filterUnitId($request, $usuario);
+        if ($unidadId !== null) {
+            $query->where('puestas_disposicion.unidad_id', $unidadId);
         }
 
-        if ((int) ($usuario->unidad_id ?? 0) !== $unidadCarreterasId) {
-            $query->whereRaw('1=0');
+        if ($this->canFilterUnits($usuario)) {
             return;
         }
 
@@ -1920,6 +2129,30 @@ class EstadisticasCarreterasController extends Controller
         if (!is_null($usuario->destacamento_id) && $this->hasColumn('puestas_disposicion', 'destacamento_id')) {
             $query->where('puestas_disposicion.destacamento_id', $usuario->destacamento_id);
         }
+    }
+
+    private function canFilterUnits($usuario): bool
+    {
+        return $usuario
+            && ($usuario->hasRole('Superadmin') || (int) ($usuario->unidad_id ?? 0) === 3);
+    }
+
+    private function filterUnitId(Request $request, $usuario = null): ?int
+    {
+        $usuario ??= $request->user();
+        $carreterasId = $this->carreterasUnitId();
+
+        if (!$this->canFilterUnits($usuario)) {
+            return $carreterasId;
+        }
+
+        $raw = $request->query('unidad_org_id', $request->query('unidad_id'));
+        if ($raw === null || trim((string) $raw) === '') {
+            return $carreterasId;
+        }
+
+        $unidadId = (int) $raw;
+        return $unidadId > 0 ? $unidadId : null;
     }
 
     private function grouping(Request $request): string

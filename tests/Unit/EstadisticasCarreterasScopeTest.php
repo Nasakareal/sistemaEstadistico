@@ -68,6 +68,74 @@ class EstadisticasCarreterasScopeTest extends TestCase
         $this->assertSame('ELEMENTO CARRETERAS', $data['top']['elemento'][0]['label']);
     }
 
+    public function test_superadmin_puede_cambiar_unidad_o_consultar_todas_desde_el_panel_de_carreteras(): void
+    {
+        $carreterasId = DB::table('unidades')->insertGetId(['nombre' => 'CARRETERAS', 'slug' => 'carreteras']);
+        $delegacionesId = DB::table('unidades')->insertGetId(['nombre' => 'DELEGACIONES', 'slug' => 'delegaciones']);
+
+        DB::table('actividades')->insert([
+            ['unidad_org_id' => $carreterasId, 'cantidad' => 7, 'fecha' => '2026-10-01'],
+            ['unidad_org_id' => $delegacionesId, 'cantidad' => 11, 'fecha' => '2026-10-01'],
+        ]);
+        DB::table('operativo_dispositivos')->insert([
+            ['unidad_org_id' => $carreterasId, 'estado_revision' => 'aprobado', 'fecha' => '2026-10-01'],
+            ['unidad_org_id' => $delegacionesId, 'estado_revision' => 'aprobado', 'fecha' => '2026-10-01'],
+        ]);
+        DB::table('puestas_disposicion')->insert([
+            ['unidad_id' => $carreterasId, 'fecha_puesta' => '2026-10-01', 'nombre_policia' => 'CARRETERAS', 'tipo_puesta' => 'PERSONA', 'motivo' => 'DELITO', 'estatus' => 'ACTIVA'],
+            ['unidad_id' => $delegacionesId, 'fecha_puesta' => '2026-10-01', 'nombre_policia' => 'DELEGACIONES', 'tipo_puesta' => 'PERSONA', 'motivo' => 'DELITO', 'estatus' => 'ACTIVA'],
+        ]);
+
+        $user = new class {
+            public int $id = 1;
+            public int $unidad_id = 1;
+            public ?int $delegacion_id = null;
+            public ?int $destacamento_id = null;
+            public function hasRole(string $role): bool { return $role === 'Superadmin'; }
+        };
+
+        $requestOtra = Request::create('/estadisticas-carreteras/kpis', 'GET', [
+            'unidad_org_id' => $delegacionesId,
+            'cache_ttl' => 0,
+        ]);
+        $requestOtra->setUserResolver(fn () => $user);
+        $otra = (new EstadisticasCarreterasController())->kpis($requestOtra)->getData(true);
+
+        $this->assertSame(11, $otra['totales']['actividades']);
+        $this->assertSame(1, $otra['totales']['operativos']);
+        $this->assertSame(1, $otra['totales']['puestas_disposicion']);
+        $this->assertSame('DELEGACIONES', $otra['top']['elemento'][0]['label']);
+
+        $requestTodas = Request::create('/estadisticas-carreteras/kpis', 'GET', [
+            'unidad_org_id' => 0,
+            'cache_ttl' => 0,
+        ]);
+        $requestTodas->setUserResolver(fn () => $user);
+        $todas = (new EstadisticasCarreterasController())->kpis($requestTodas)->getData(true);
+
+        $this->assertSame(18, $todas['totales']['actividades']);
+        $this->assertSame(2, $todas['totales']['operativos']);
+        $this->assertSame(2, $todas['totales']['puestas_disposicion']);
+
+        $unidadTres = new class {
+            public int $id = 2;
+            public int $unidad_id = 3;
+            public ?int $delegacion_id = null;
+            public ?int $destacamento_id = null;
+            public function hasRole(string $role): bool { return false; }
+        };
+        $requestUnidadTres = Request::create('/estadisticas-carreteras/kpis', 'GET', [
+            'unidad_org_id' => $delegacionesId,
+            'cache_ttl' => 0,
+        ]);
+        $requestUnidadTres->setUserResolver(fn () => $unidadTres);
+        $datosUnidadTres = (new EstadisticasCarreterasController())->kpis($requestUnidadTres)->getData(true);
+
+        $this->assertSame(11, $datosUnidadTres['totales']['actividades']);
+        $this->assertSame(1, $datosUnidadTres['totales']['operativos']);
+        $this->assertSame(1, $datosUnidadTres['totales']['puestas_disposicion']);
+    }
+
     private function createSchema(): void
     {
         Schema::create('unidades', function (Blueprint $table): void {

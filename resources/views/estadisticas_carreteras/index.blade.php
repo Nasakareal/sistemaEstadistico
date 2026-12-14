@@ -33,7 +33,16 @@
                     <div class="sv-form__row">
                         <div class="sv-field">
                             <label>Unidad</label>
-                            <input type="text" class="form-control form-control-sm" value="Protección a Carreteras" readonly>
+                            <select id="f_unidad" class="form-control form-control-sm" {{ $puedeFiltrarUnidades ? '' : 'disabled' }}>
+                                @if($puedeFiltrarUnidades)
+                                    <option value="0">Todas</option>
+                                @endif
+                                @foreach($unidadesFiltro as $unidad)
+                                    <option value="{{ $unidad->id }}" {{ (int) $unidad->id === (int) $carreterasUnitId ? 'selected' : '' }}>
+                                        {{ $unidad->nombre }}
+                                    </option>
+                                @endforeach
+                            </select>
                         </div>
 
                         <div class="sv-field">
@@ -42,8 +51,42 @@
                         </div>
 
                         <div class="sv-field">
+                            <label>Hora desde</label>
+                            <input type="time" id="f_hora_desde" class="form-control form-control-sm">
+                        </div>
+
+                        <div class="sv-field">
                             <label>Hasta</label>
                             <input type="date" id="f_hasta" class="form-control form-control-sm">
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Hora hasta</label>
+                            <input type="time" id="f_hora_hasta" class="form-control form-control-sm">
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Delegación</label>
+                            <select id="f_delegacion" class="form-control form-control-sm">
+                                <option value="">Todas</option>
+                                @foreach($delegaciones as $delegacion)
+                                    <option value="{{ $delegacion->id }}">{{ $delegacion->nombre }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Destacamento</label>
+                            <select id="f_destacamento" class="form-control form-control-sm">
+                                <option value="">Todos</option>
+                                @foreach($destacamentos as $destacamento)
+                                    <option value="{{ $destacamento->id }}"
+                                            data-unidad="{{ $destacamento->unidad_id }}"
+                                            data-delegacion="{{ $destacamento->delegacion_id }}">
+                                        {{ $destacamento->nombre }}
+                                    </option>
+                                @endforeach
+                            </select>
                         </div>
 
                         <div class="sv-field">
@@ -54,31 +97,77 @@
                             </select>
                         </div>
 
-                        <div class="sv-field">
-                            <label>Tipo de Puesta</label>
-                            <input type="text" id="f_tipo_puesta" class="form-control form-control-sm" placeholder="Ej: PERSONA, VEHICULO, MIXTA">
-                        </div>
-
-                        <div class="sv-field">
-                            <label>Motivo de Puesta</label>
-                            <input type="text" id="f_motivo" class="form-control form-control-sm" placeholder="Ej: ROBO, DELITO">
-                        </div>
-
-                        <div class="sv-field">
-                            <label>Destacamento</label>
-                            <select id="f_destacamento" class="form-control form-control-sm">
-                                <option value="">Todos</option>
-                                @foreach($destacamentos as $destacamento)
-                                    <option value="{{ $destacamento->id }}">{{ $destacamento->nombre }}</option>
-                                @endforeach
-                            </select>
-                        </div>
-
                         <div class="sv-field sv-field--actions">
                             <label>&nbsp;</label>
                             <button class="btn sv-btn w-100" id="btn_aplicar" type="button">
                                 <i class="fas fa-sync-alt"></i> Aplicar
                             </button>
+                        </div>
+                    </div>
+
+                    <div class="sv-form__row">
+                        <div class="sv-field">
+                            <label>Categoría</label>
+                            <select id="f_categoria" class="form-control form-control-sm">
+                                <option value="">Todas</option>
+                                @foreach($categorias as $categoria)
+                                    <option value="{{ $categoria->id }}" data-unidad="{{ $categoria->unidad_id }}">{{ $categoria->nombre }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Subcategoría</label>
+                            <select id="f_subcategoria" class="form-control form-control-sm" disabled>
+                                <option value="">Seleccione una categoría</option>
+                                @foreach($subcategorias as $subcategoria)
+                                    <option value="{{ $subcategoria->id }}"
+                                        data-categoria="{{ $subcategoria->actividad_categoria_id }}"
+                                        data-unidad="{{ $subcategoria->unidad_id }}">
+                                        {{ $subcategoria->nombre }}
+                                    </option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Artículo</label>
+                            <select id="f_articulo" class="form-control form-control-sm">
+                                <option value="">Todos</option>
+                                @foreach($articulos as $articulo)
+                                    <option value="{{ $articulo }}">Artículo {{ $articulo }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Municipio</label>
+                            <select id="f_municipio" class="form-control form-control-sm">
+                                <option value="">Todos</option>
+                                @foreach($municipios as $municipio)
+                                    <option value="{{ $municipio }}">{{ $municipio }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Edad mínima</label>
+                            <input type="number" id="f_edad_min" class="form-control form-control-sm" min="0" max="130" placeholder="0">
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Edad máxima</label>
+                            <input type="number" id="f_edad_max" class="form-control form-control-sm" min="0" max="130" placeholder="130">
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Tipo de Puesta</label>
+                            <input type="text" id="f_tipo_puesta" class="form-control form-control-sm" placeholder="PERSONA, VEHÍCULO...">
+                        </div>
+
+                        <div class="sv-field">
+                            <label>Motivo de Puesta</label>
+                            <input type="text" id="f_motivo" class="form-control form-control-sm" placeholder="ROBO, DELITO...">
                         </div>
                     </div>
 
@@ -125,7 +214,7 @@
                     </div>
 
                     <div class="sv-hint">
-                        * Este panel está bloqueado a Protección a Carreteras. Ningún resultado incluye registros de otras unidades.
+                        * Superadmin y la Unidad 3 pueden consultar cualquier unidad aun entrando desde este submenú. Los demás usuarios permanecen limitados a su unidad. Categoría, subcategoría, artículo, municipio y edad se aplican a actividades y a puestas vinculadas.
                     </div>
                 </div>
             </div>
@@ -374,20 +463,40 @@
         const params = new URLSearchParams();
 
         const desde = val('f_desde');
+        const hora_desde = val('f_hora_desde');
         const hasta = val('f_hasta');
+        const hora_hasta = val('f_hora_hasta');
+        const unidad_org_id = val('f_unidad');
+        const delegacion_id = val('f_delegacion');
         const group = val('f_group');
         const q = val('f_q');
         const tipo_puesta = val('f_tipo_puesta');
         const motivo = val('f_motivo');
         const destacamento_id = val('f_destacamento');
+        const actividad_categoria_id = val('f_categoria');
+        const actividad_subcategoria_id = val('f_subcategoria');
+        const articulo = val('f_articulo');
+        const municipio = val('f_municipio');
+        const edad_min = val('f_edad_min');
+        const edad_max = val('f_edad_max');
 
         if (desde) params.set('desde', desde);
+        if (hora_desde) params.set('hora_desde', hora_desde);
         if (hasta) params.set('hasta', hasta);
+        if (hora_hasta) params.set('hora_hasta', hora_hasta);
+        if (unidad_org_id !== '') params.set('unidad_org_id', unidad_org_id);
+        if (delegacion_id) params.set('delegacion_id', delegacion_id);
         if (group) params.set('group', group);
         if (q) params.set('q', q);
         if (tipo_puesta) params.set('tipo_puesta', tipo_puesta);
         if (motivo) params.set('motivo', motivo);
         if (destacamento_id) params.set('destacamento_id', destacamento_id);
+        if (actividad_categoria_id) params.set('actividad_categoria_id', actividad_categoria_id);
+        if (actividad_subcategoria_id) params.set('actividad_subcategoria_id', actividad_subcategoria_id);
+        if (articulo) params.set('articulo', articulo);
+        if (municipio) params.set('municipio', municipio);
+        if (edad_min) params.set('edad_min', edad_min);
+        if (edad_max) params.set('edad_max', edad_max);
 
         for (const k in extra){
             if (extra[k] !== null && extra[k] !== undefined && String(extra[k]).trim() !== ''){
@@ -436,8 +545,10 @@
 
     function wireExportLinkUpdates(){
         const ids = [
-            'f_desde','f_hasta','f_group','f_q','f_tipo_puesta',
-            'f_motivo','f_destacamento','f_listado'
+            'f_desde','f_hora_desde','f_hasta','f_hora_hasta','f_unidad',
+            'f_delegacion','f_destacamento','f_categoria','f_subcategoria',
+            'f_articulo','f_municipio','f_group','f_q','f_edad_min','f_edad_max',
+            'f_tipo_puesta','f_motivo','f_listado'
         ];
 
         ids.forEach(id => {
@@ -450,6 +561,62 @@
                 n.addEventListener('keyup', setExportLinks);
             }
         });
+    }
+
+    function syncCategoryOptions(){
+        const select = el('f_categoria');
+        if (!select) return;
+        const unidad = val('f_unidad');
+
+        Array.from(select.options).forEach(option => {
+            if (!option.value) return;
+            const optionUnit = option.dataset.unidad || '';
+            const visible = unidad === '0' || optionUnit === '' || optionUnit === unidad;
+            option.hidden = !visible;
+            option.disabled = !visible;
+        });
+
+        if (select.selectedOptions[0]?.disabled) select.value = '';
+        syncSubcategoryOptions();
+    }
+
+    function syncSubcategoryOptions(){
+        const select = el('f_subcategoria');
+        if (!select) return;
+        const categoria = val('f_categoria');
+        const unidad = val('f_unidad');
+
+        select.disabled = categoria === '';
+        Array.from(select.options).forEach(option => {
+            if (!option.value) return;
+            const sameCategory = option.dataset.categoria === categoria;
+            const optionUnit = option.dataset.unidad || '';
+            const sameUnit = unidad === '0' || optionUnit === '' || optionUnit === unidad;
+            const visible = sameCategory && sameUnit;
+            option.hidden = !visible;
+            option.disabled = !visible;
+        });
+
+        if (select.selectedOptions[0]?.disabled || categoria === '') select.value = '';
+        select.options[0].textContent = categoria === '' ? 'Seleccione una categoría' : 'Todas';
+    }
+
+    function syncDetachmentOptions(){
+        const select = el('f_destacamento');
+        if (!select) return;
+        const unidad = val('f_unidad');
+        const delegacion = val('f_delegacion');
+
+        Array.from(select.options).forEach(option => {
+            if (!option.value) return;
+            const sameUnit = unidad === '0' || option.dataset.unidad === unidad;
+            const sameDelegation = delegacion === '' || option.dataset.delegacion === delegacion;
+            const visible = sameUnit && sameDelegation;
+            option.hidden = !visible;
+            option.disabled = !visible;
+        });
+
+        if (select.selectedOptions[0]?.disabled) select.value = '';
     }
 
     let chActividades = null;
@@ -831,6 +998,13 @@
         });
     }
 
+    el('f_unidad')?.addEventListener('change', function(){
+        syncCategoryOptions();
+        syncDetachmentOptions();
+    });
+    el('f_delegacion')?.addEventListener('change', syncDetachmentOptions);
+    el('f_categoria')?.addEventListener('change', syncSubcategoryOptions);
+
     const elementosTable = el('tb_elementos');
     if (elementosTable){
         elementosTable.addEventListener('click', async function(e){
@@ -884,18 +1058,15 @@
 
         const end = `${yyyy}-${mm}-${dd}`;
 
-        const startD = new Date(today);
-        startD.setDate(startD.getDate() - 30);
-        const sy = startD.getFullYear();
-        const sm = String(startD.getMonth() + 1).padStart(2, '0');
-        const sd = String(startD.getDate()).padStart(2, '0');
-        const start = `${sy}-${sm}-${sd}`;
+        const start = `${yyyy}-01-01`;
 
         if (el('f_desde')) el('f_desde').value = start;
         if (el('f_hasta')) el('f_hasta').value = end;
     }
 
     setDefaultDates();
+    syncCategoryOptions();
+    syncDetachmentOptions();
     wireExportLinkUpdates();
     setExportLinks();
     loadAll().catch(err => console.error('SV CARRETERAS DASH ERROR:', err));

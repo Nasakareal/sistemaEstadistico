@@ -86,9 +86,10 @@ class EstadisticasActividadesController extends Controller
         return $this->cachedJson($request, 'kpis', function () use ($request) {
             $q = $this->baseActividadesQuery($request);
             $this->applySearchFilter($q, $request);
+            $cantidad = $this->activityQuantityExpression();
 
-            $totalActividades = (clone $q)->distinct('actividades.id')->count('actividades.id');
-            $totalCantidad = (clone $q)->sum('actividades.cantidad');
+            $totalActividades = (clone $q)->sum(DB::raw($cantidad));
+            $totalCantidad = $totalActividades;
             $personasAlcanzadas = (clone $q)->sum('actividades.personas_alcanzadas');
             $personasParticipantes = (clone $q)->sum('actividades.personas_participantes');
             $personasDetenidas = (clone $q)->sum('actividades.personas_detenidas');
@@ -122,7 +123,7 @@ class EstadisticasActividadesController extends Controller
 
             $porCategoria = (clone $q)
                 ->leftJoin('actividad_categorias', 'actividad_categorias.id', '=', 'actividades.actividad_categoria_id')
-                ->selectRaw("COALESCE(NULLIF(TRIM(actividad_categorias.nombre), ''), 'NO ESPECIFICADO') as label, COUNT(DISTINCT actividades.id) as total")
+                ->selectRaw("COALESCE(NULLIF(TRIM(actividad_categorias.nombre), ''), 'NO ESPECIFICADO') as label, SUM({$cantidad}) as total")
                 ->groupBy('label')
                 ->orderByDesc('total')
                 ->limit(20)
@@ -130,7 +131,7 @@ class EstadisticasActividadesController extends Controller
 
             $porSubcategoria = (clone $q)
                 ->leftJoin('actividad_subcategorias', 'actividad_subcategorias.id', '=', 'actividades.actividad_subcategoria_id')
-                ->selectRaw("COALESCE(NULLIF(TRIM(actividad_subcategorias.nombre), ''), 'NO ESPECIFICADO') as label, COUNT(DISTINCT actividades.id) as total")
+                ->selectRaw("COALESCE(NULLIF(TRIM(actividad_subcategorias.nombre), ''), 'NO ESPECIFICADO') as label, SUM({$cantidad}) as total")
                 ->groupBy('label')
                 ->orderByDesc('total')
                 ->limit(20)
@@ -160,17 +161,18 @@ class EstadisticasActividadesController extends Controller
     {
         return $this->cachedJson($request, 'seriesActividades', function () use ($request) {
             $group = $this->grouping($request);
+            $cantidad = $this->activityQuantityExpression();
 
             $q = $this->baseActividadesQuery($request);
             $this->applySearchFilter($q, $request);
 
             if ($group === 'month') {
-                $rows = $q->selectRaw("DATE_FORMAT(actividades.fecha, '%Y-%m-01') as x, COUNT(DISTINCT actividades.id) as y")
+                $rows = $q->selectRaw("DATE_FORMAT(actividades.fecha, '%Y-%m-01') as x, SUM({$cantidad}) as y")
                     ->groupBy('x')
                     ->orderBy('x')
                     ->get();
             } else {
-                $rows = $q->selectRaw("DATE(actividades.fecha) as x, COUNT(DISTINCT actividades.id) as y")
+                $rows = $q->selectRaw("DATE(actividades.fecha) as x, SUM({$cantidad}) as y")
                     ->groupBy('x')
                     ->orderBy('x')
                     ->get();
@@ -207,6 +209,7 @@ class EstadisticasActividadesController extends Controller
             ->leftJoin('actividad_subcategorias', 'actividad_subcategorias.id', '=', 'actividades.actividad_subcategoria_id')
             ->select([
                 'actividades.id',
+                'actividades.cantidad',
                 'actividades.personas_participantes',
                 'actividades.elementos_participantes_texto',
                 'actividades.patrullas_participantes_texto',
@@ -241,7 +244,9 @@ class EstadisticasActividadesController extends Controller
                     ->map(function (Collection $registros) {
                         return [
                             'nombre' => (string)$registros->first()->subcategoria,
-                            'total' => $registros->count(),
+                            'total' => (int)$registros->sum(function ($registro) {
+                                return max(1, (int)($registro->cantidad ?? 0));
+                            }),
                             'estado_fuerza_participante' => (int)$registros->sum(function ($registro) {
                                 $totalCapturado = (int)($registro->personas_participantes ?? 0);
 
@@ -346,6 +351,7 @@ class EstadisticasActividadesController extends Controller
         return $this->cachedJson($request, 'seriesTiempo', function () use ($request) {
             $q = $this->baseActividadesQuery($request);
             $this->applySearchFilter($q, $request);
+            $cantidad = $this->activityQuantityExpression();
 
             $rows = $q->selectRaw("
                     CASE
@@ -355,7 +361,7 @@ class EstadisticasActividadesController extends Controller
                         WHEN TIME(actividades.hora) BETWEEN '12:00:00' AND '17:59:59' THEN 'TARDE'
                         ELSE 'NOCHE'
                     END as label,
-                    COUNT(DISTINCT actividades.id) as total
+                    SUM({$cantidad}) as total
                 ")
                 ->groupBy('label')
                 ->orderByDesc('total')
@@ -1996,8 +2002,9 @@ class EstadisticasActividadesController extends Controller
 
             $q = $this->baseActividadesQuery($request);
             $this->applySearchFilter($q, $request);
+            $cantidad = $this->activityQuantityExpression();
 
-            $rows = $q->selectRaw("COALESCE(NULLIF(TRIM(actividades.$field), ''), 'NO ESPECIFICADO') as label, COUNT(DISTINCT actividades.id) as total")
+            $rows = $q->selectRaw("COALESCE(NULLIF(TRIM(actividades.$field), ''), 'NO ESPECIFICADO') as label, SUM({$cantidad}) as total")
                 ->groupBy('label')
                 ->orderByDesc('total')
                 ->limit(100)
@@ -2028,10 +2035,11 @@ class EstadisticasActividadesController extends Controller
 
             $q = $this->baseActividadesQuery($request);
             $this->applySearchFilter($q, $request);
+            $cantidad = $this->activityQuantityExpression();
 
             $q->leftJoin($table, "$table.id", '=', "actividades.$foreignKey");
 
-            $rowsQuery = $q->selectRaw("COALESCE(NULLIF(TRIM($table.$labelColumn), ''), 'NO ESPECIFICADO') as label, COUNT(DISTINCT actividades.id) as total")
+            $rowsQuery = $q->selectRaw("COALESCE(NULLIF(TRIM($table.$labelColumn), ''), 'NO ESPECIFICADO') as label, SUM({$cantidad}) as total")
                 ->groupBy('label')
                 ->orderByDesc('total');
 
@@ -2078,6 +2086,17 @@ class EstadisticasActividadesController extends Controller
 
             return ['group' => $group, 'field' => "actividades.$field", 'series' => $rows];
         });
+    }
+
+    /**
+     * Carreteras importa un total diario consolidado en actividades.cantidad,
+     * mientras que registros historicos de otras unidades pueden conservar
+     * cero aunque cada fila represente una actividad.
+     */
+    private function activityQuantityExpression(): string
+    {
+        return 'CASE WHEN COALESCE(actividades.cantidad, 0) > 0 '
+            . 'THEN actividades.cantidad ELSE 1 END';
     }
 
     private function grouping(Request $request)

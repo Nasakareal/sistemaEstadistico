@@ -45,6 +45,38 @@ class EstadisticasActividadesExcelResumenTest extends TestCase
         $this->assertSame(100, $categoria['personas_alcanzadas']);
     }
 
+    public function test_resumen_suma_cantidades_consolidadas_y_registros_legacy(): void
+    {
+        $auxilioCarreteras = $this->actividad(
+            7,
+            'AUXILIO VIAL A CONDUCTORES',
+            70,
+            'OTROS AUXILIOS',
+            2,
+            '3214',
+            0,
+            '',
+            7
+        );
+        $auxilioLegacy = $this->actividad(
+            7,
+            'AUXILIO VIAL A CONDUCTORES',
+            71,
+            'FALLAS MECÁNICAS',
+            1,
+            '2637',
+            1,
+            '',
+            0
+        );
+
+        $categoria = $this->agrupar(collect([$auxilioCarreteras, $auxilioLegacy]))->first();
+
+        $this->assertSame(8, $categoria['total']);
+        $this->assertSame(7, $categoria['subcategorias']->firstWhere('nombre', 'OTROS AUXILIOS')['total']);
+        $this->assertSame(1, $categoria['subcategorias']->firstWhere('nombre', 'FALLAS MECÁNICAS')['total']);
+    }
+
     public function test_libro_descargable_reproduce_la_vista_excel_filtrada(): void
     {
         $categorias = $this->agrupar(collect([
@@ -106,7 +138,8 @@ class EstadisticasActividadesExcelResumenTest extends TestCase
         int $participantes,
         string $unidades,
         int $alcanzadas,
-        string $elementos = ''
+        string $elementos = '',
+        int $cantidad = 1
     ): object {
         static $id = 0;
 
@@ -120,6 +153,7 @@ class EstadisticasActividadesExcelResumenTest extends TestCase
             'elementos_participantes_texto' => $elementos,
             'patrullas_participantes_texto' => $unidades,
             'personas_alcanzadas' => $alcanzadas,
+            'cantidad' => $cantidad,
         ];
     }
 }

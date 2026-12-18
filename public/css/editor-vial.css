@@ -36,3 +36,7 @@
 .ev-object{display:block;width:100%;text-align:left;margin-bottom:4px;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:1100px){.ev-workspace{grid-template-columns:165px minmax(0,1fr) 185px}.ev-panel{padding:10px 7px}}
 @media(max-width:780px){.ev-workspace{grid-template-columns:1fr}.ev-left,.ev-right{border:0;max-height:none}.ev-left{display:flex;gap:4px;flex-wrap:wrap}.ev-left h2,.ev-left h3{width:100%;margin:8px 0 2px}.ev-left button,.ev-left select{width:auto}.ev-main{min-height:530px}#ev-stage{min-height:400px}}
+
+#ev-properties input[type="checkbox"]{width:18px;height:18px;accent-color:#38bdf8;margin-top:6px}
+#ev-properties select{white-space:normal;padding:7px 5px;font-size:12px}
+.ev-left #ev-preset-list{font-size:12px}

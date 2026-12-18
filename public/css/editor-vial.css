@@ -40,3 +40,5 @@
 #ev-properties input[type="checkbox"]{width:18px;height:18px;accent-color:#38bdf8;margin-top:6px}
 #ev-properties select{white-space:normal;padding:7px 5px;font-size:12px}
 .ev-left #ev-preset-list{font-size:12px}
+
+.ev-auto-join{display:flex;align-items:center;gap:6px;margin:5px 0 10px;color:var(--ev-muted);font-size:12px}.ev-auto-join input{accent-color:#38bdf8;width:15px;height:15px;margin:0}.ev-left #ev-regional-list{font-size:12px}.ev-panel{overflow-x:hidden}.ev-left button{text-overflow:ellipsis;overflow:hidden}#ev-properties button{width:100%;margin:3px 0 10px;font-size:12px}

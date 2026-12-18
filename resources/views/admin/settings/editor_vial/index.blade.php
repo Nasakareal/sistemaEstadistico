@@ -42,6 +42,14 @@
             <h3>Auditoría</h3>
             <button class="ev-tool" type="button" data-tool="measure"><i class="fas fa-ruler"></i> Medición</button>
             <button class="ev-tool" type="button" data-tool="note"><i class="fas fa-sticky-note"></i> Observación</button>
+            <h3>Cruces prefabricados</h3>
+            <select id="ev-preset-list" aria-label="Tipo de cruce">
+                <option value="cross">Cruce de cuatro ramas</option>
+                <option value="tee">Intersección en T</option>
+                <option value="oblique">Entronque oblicuo</option>
+                <option value="avenue">Avenida con calzadas separadas</option>
+            </select>
+            <button id="ev-preset-insert" type="button"><i class="fas fa-plus"></i> Insertar cruce</button>
             <h3>Biblioteca local</h3>
             <button id="ev-template-save" type="button"><i class="fas fa-plus"></i> Guardar infraestructura</button>
             <select id="ev-template-list" aria-label="Escenarios guardados"><option value="">Elegir escenario</option></select>

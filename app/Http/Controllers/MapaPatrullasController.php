@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\User;
 use App\Models\UserLocation;
+use App\Services\LocationTrackingPushService;
 use App\Support\MapaPatrullasAccess;
 use App\Support\UtcDatabaseDate;
 use Illuminate\Http\Request;
@@ -120,7 +121,11 @@ class MapaPatrullasController extends Controller
         ]);
     }
 
-    public function toggleUbicacionUsuario(Request $request, User $user)
+    public function toggleUbicacionUsuario(
+        Request $request,
+        User $user,
+        LocationTrackingPushService $trackingPush
+    )
     {
         $actor = $request->user();
         abort_unless(MapaPatrullasAccess::isSiniestrosGroupLead($actor),403);
@@ -128,13 +133,18 @@ class MapaPatrullasController extends Controller
         if ($actor->unidad_id && $user->unidad_id != $actor->unidad_id) abort(403);
         if (!MapaPatrullasAccess::canManageScopedUser($actor, $user)) abort(403);
 
-        $user->compartir_ubicacion = $request->boolean('enabled') ? 1 : 0;
+        $enabled = $request->boolean('enabled');
+        $user->compartir_ubicacion = $enabled ? 1 : 0;
         $user->save();
+        $trackingPush->notifyUser((int)$user->id, $enabled);
 
         return response()->json(['ok'=>true]);
     }
 
-    public function toggleUbicacionTodos(Request $request)
+    public function toggleUbicacionTodos(
+        Request $request,
+        LocationTrackingPushService $trackingPush
+    )
     {
         $actor = $request->user();
         abort_unless(MapaPatrullasAccess::isSiniestrosGroupLead($actor),403);
@@ -147,7 +157,9 @@ class MapaPatrullasController extends Controller
 
         MapaPatrullasAccess::applySiniestrosGroupLeadScope($q, $actor);
 
+        $ids = $q->pluck('id')->all();
         $q->update(['compartir_ubicacion'=>$enabled?1:0]);
+        $trackingPush->notifyUsers($ids, $enabled);
 
         return response()->json(['ok'=>true]);
     }

@@ -11,6 +11,7 @@ use App\Models\Role;
 use App\Models\Turno;
 use App\Models\Unidad;
 use App\Models\User;
+use App\Services\LocationTrackingPushService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -161,7 +162,11 @@ class UserController extends Controller
         ]);
     }
 
-    public function update(Request $request, User $user)
+    public function update(
+        Request $request,
+        User $user,
+        LocationTrackingPushService $trackingPush
+    )
     {
         $actor = $request->user();
         abort_unless($this->queryUsuariosVisiblesParaActor($actor)->whereKey($user->id)->exists(), 404);
@@ -177,6 +182,8 @@ class UserController extends Controller
         }
 
         $this->normalizeAndValidateAssignments($actor, $validated, $role);
+
+        $previousLocationSharing = (bool)$user->compartir_ubicacion;
 
         DB::transaction(function () use ($user, $validated, $role, $request) {
             $updates = [
@@ -218,6 +225,12 @@ class UserController extends Controller
             'delegacion_id',
             'destacamento_id',
         ]);
+        if ($previousLocationSharing !== (bool)$user->compartir_ubicacion) {
+            $trackingPush->notifyUser(
+                (int)$user->id,
+                (bool)$user->compartir_ubicacion
+            );
+        }
 
         $user->load(['roles', 'unidad', 'turno', 'patrulla', 'delegacion', 'constanciaModulo', 'destacamento']);
 

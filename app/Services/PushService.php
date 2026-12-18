@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\DeviceToken;
 use Google\Auth\ApplicationDefaultCredentials;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -31,6 +32,7 @@ class PushService
             $tokenArr = $creds->fetchAuthToken();
 
             $accessToken = $tokenArr['access_token'] ?? null;
+
             if (!$accessToken) {
                 Log::error('FCM access token missing');
                 return false;
@@ -40,28 +42,38 @@ class PushService
 
             $allOk = true;
 
+            $targetTypes = DeviceToken::query()
+                ->whereIn('token', $tokens)
+                ->pluck('target_type', 'token');
+
             foreach ($tokens as $t) {
+                $targetField = $targetTypes->get($t) === 'fid'
+                    ? 'fid'
+                    : 'token';
+
                 $isCommunication = ($data['modulo'] ?? '') === 'comunicaciones';
                 $pushType = strtoupper((string) ($data['type'] ?? ''));
                 $isWaze = in_array($pushType, ['WAZE_ACCIDENT', 'WAZE_ROAD_CLOSED'], true);
+                $isLocationControl = $pushType === 'LOCATION_TRACKING_CONTROL';
+
                 $messageData = $data;
+
                 if ($isCommunication || $isWaze) {
                     $messageData['push_title'] = $title;
                     $messageData['push_body'] = $body;
                 }
 
                 $message = [
-                    'token' => $t,
+                    $targetField => $t,
                     'data' => $this->stringifyData($messageData),
                 ];
-                if ($isCommunication || $isWaze) {
-                    // Android receives a high-priority data push so the app can
-                    // render communications and Waze in independent groups.
+
+                if ($isCommunication || $isWaze || $isLocationControl) {
                     $message += self::platformOptions($data, $title, $body);
                 } else {
                     $message['notification'] = [
                         'title' => $title,
-                        'body'  => $body,
+                        'body' => $body,
                     ];
                 }
 
@@ -73,6 +85,7 @@ class PushService
 
                 if (!$res->ok()) {
                     $allOk = false;
+
                     Log::warning('FCM send failed', [
                         'status' => $res->status(),
                         'body' => $res->body(),
@@ -93,9 +106,32 @@ class PushService
         $isCommunication = ($data['modulo'] ?? '') === 'comunicaciones';
         $pushType = strtoupper((string) ($data['type'] ?? ''));
         $isWaze = in_array($pushType, ['WAZE_ACCIDENT', 'WAZE_ROAD_CLOSED'], true);
+        $isLocationControl = $pushType === 'LOCATION_TRACKING_CONTROL';
 
-        if (!$isCommunication && !$isWaze) {
+        if (!$isCommunication && !$isWaze && !$isLocationControl) {
             return [];
+        }
+
+        if ($isLocationControl) {
+            return [
+                'android' => [
+                    'priority' => 'high',
+                    'ttl' => '300s',
+                    'collapse_key' => 'location_tracking_control',
+                ],
+                'apns' => [
+                    'headers' => [
+                        'apns-priority' => '5',
+                        'apns-push-type' => 'background',
+                        'apns-collapse-id' => 'location_tracking_control',
+                    ],
+                    'payload' => [
+                        'aps' => [
+                            'content-available' => 1,
+                        ],
+                    ],
+                ],
+            ];
         }
 
         $threadId = $isWaze ? 'alertas_waze' : 'comunicaciones_prioritarias';
@@ -106,13 +142,21 @@ class PushService
                 'priority' => 'high',
             ],
             'apns' => [
-                'headers' => ['apns-priority' => '10', 'apns-push-type' => 'alert'],
-                'payload' => ['aps' => [
-                    'alert' => ['title' => $title, 'body' => $body],
-                    'sound' => 'default',
-                    'thread-id' => $threadId,
-                    'category' => $category,
-                ]],
+                'headers' => [
+                    'apns-priority' => '10',
+                    'apns-push-type' => 'alert',
+                ],
+                'payload' => [
+                    'aps' => [
+                        'alert' => [
+                            'title' => $title,
+                            'body' => $body,
+                        ],
+                        'sound' => 'default',
+                        'thread-id' => $threadId,
+                        'category' => $category,
+                    ],
+                ],
             ],
         ];
     }
@@ -120,9 +164,13 @@ class PushService
     private function stringifyData(array $data): array
     {
         $out = [];
+
         foreach ($data as $k => $v) {
-            $out[$k] = is_string($v) ? $v : json_encode($v, JSON_UNESCAPED_UNICODE);
+            $out[$k] = is_string($v)
+                ? $v
+                : json_encode($v, JSON_UNESCAPED_UNICODE);
         }
+
         return $out;
     }
 }

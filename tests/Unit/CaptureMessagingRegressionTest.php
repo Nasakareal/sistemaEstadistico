@@ -237,6 +237,21 @@ class CaptureMessagingRegressionTest extends TestCase
         $this->assertSame('ALERTA_WAZE', $options['apns']['payload']['aps']['category']);
     }
 
+    public function test_location_control_push_is_silent_collapsible_and_high_priority(): void
+    {
+        $options = PushService::platformOptions([
+            'type' => 'LOCATION_TRACKING_CONTROL',
+            'user_id' => '2',
+            'enabled' => '0',
+        ]);
+
+        $this->assertSame('high', $options['android']['priority']);
+        $this->assertSame('300s', $options['android']['ttl']);
+        $this->assertSame('location_tracking_control', $options['android']['collapse_key']);
+        $this->assertSame('background', $options['apns']['headers']['apns-push-type']);
+        $this->assertSame(1, $options['apns']['payload']['aps']['content-available']);
+    }
+
     public function test_reusing_a_submitted_uuid_with_other_data_never_overwrites_old_hecho(): void
     {
         Schema::create('hechos', function (Blueprint $t) {

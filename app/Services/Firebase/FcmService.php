@@ -2,6 +2,7 @@
 
 namespace App\Services\Firebase;
 
+use App\Models\DeviceToken;
 use Google\Auth\Credentials\ServiceAccountCredentials;
 use GuzzleHttp\Client;
 
@@ -28,6 +29,7 @@ class FcmService
         );
 
         $token = $credentials->fetchAuthToken();
+
         if (!isset($token['access_token'])) {
             throw new \RuntimeException('No se pudo obtener access_token de Google');
         }
@@ -36,12 +38,20 @@ class FcmService
 
         $url = "https://fcm.googleapis.com/v1/projects/{$projectId}/messages:send";
 
+        $targetType = DeviceToken::query()
+            ->where('token', $deviceToken)
+            ->value('target_type');
+
+        $targetField = $targetType === 'fid'
+            ? 'fid'
+            : 'token';
+
         $payload = [
             'message' => [
-                'token' => $deviceToken,
+                $targetField => $deviceToken,
                 'notification' => [
                     'title' => (string) ($notification['title'] ?? ''),
-                    'body'  => (string) ($notification['body'] ?? ''),
+                    'body' => (string) ($notification['body'] ?? ''),
                 ],
                 'data' => array_map('strval', $data),
                 'android' => [
@@ -53,7 +63,7 @@ class FcmService
         $resp = $http->post($url, [
             'headers' => [
                 'Authorization' => 'Bearer ' . $token['access_token'],
-                'Content-Type'  => 'application/json',
+                'Content-Type' => 'application/json',
             ],
             'json' => $payload,
             'timeout' => 15,

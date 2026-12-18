@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\LocationTrackingPushService;
 use App\Support\MapaPatrullasAccess;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -50,7 +51,11 @@ class PersonalController extends Controller
         ]);
     }
 
-    public function toggleUbicacion(Request $request, User $user)
+    public function toggleUbicacion(
+        Request $request,
+        User $user,
+        LocationTrackingPushService $trackingPush
+    )
     {
         $actor = $request->user();
 
@@ -76,6 +81,7 @@ class PersonalController extends Controller
             $user->save();
 
             DB::commit();
+            $trackingPush->notifyUser((int)$user->id, $enabled);
 
             return response()->json([
                 'message' => $enabled ? 'Ubicación activada' : 'Ubicación desactivada',
@@ -91,7 +97,10 @@ class PersonalController extends Controller
         }
     }
 
-    public function toggleUbicacionTodos(Request $request)
+    public function toggleUbicacionTodos(
+        Request $request,
+        LocationTrackingPushService $trackingPush
+    )
     {
         $actor = $request->user();
 
@@ -125,6 +134,7 @@ class PersonalController extends Controller
             }
 
             DB::commit();
+            $trackingPush->notifyUsers($ids, $enabled);
 
             return response()->json([
                 'message' => $enabled ? 'Ubicación activada para el personal' : 'Ubicación desactivada para el personal',

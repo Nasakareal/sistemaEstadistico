@@ -2,6 +2,9 @@ import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import Matter from 'matter-js';
 
+const bundleUrl = document.currentScript?.src;
+if (bundleUrl) __webpack_public_path__ = new URL('../', bundleUrl).href;
+
 const $ = id => document.getElementById(id);
 const kinds = {road:'Calle',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación'};
 const infrastructure = new Set(['road','crosswalk','sign']);

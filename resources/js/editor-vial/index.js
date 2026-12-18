@@ -14,7 +14,42 @@ const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+M
 const finite = (value, fallback=0, min=-10000, max=10000) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : fallback;
 const point = p => ({x:finite(p?.x),y:finite(p?.y)});
 const len = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
-const blank = () => ({version:1,name:'Proyecto sin título',elements:[]});
+const blank = () => ({version:1,name:'Proyecto sin título',autoJoin:true,elements:[]});
+const surfaces={
+    asphalt:{label:'Asfalto',color:0x454e58},
+    concrete:{label:'Concreto hidráulico',color:0x8b9095},
+    pavers:{label:'Adoquín',color:0x897a70},
+    stone:{label:'Empedrado',color:0x77776f},
+    gravel:{label:'Grava',color:0x847f6a},
+    dirt:{label:'Terracería',color:0x997c58}
+};
+const surfaceType = value=>Object.prototype.hasOwnProperty.call(surfaces,value)?value:'asphalt';
+const roadSurface = e=>surfaces[surfaceType(e.surface)];
+function projectOnRoad(p,e){
+    const dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,d=dx*dx+dy*dy;
+    const t=d?Math.max(0,Math.min(1,((p.x-e.a.x)*dx+(p.y-e.a.y)*dy)/d)):0;
+    return {x:e.a.x+t*dx,y:e.a.y+t*dy,t};
+}
+function nearestConnection(p,otherEnd,roads,excludeId){
+    let best=null;
+    const consider=(q,d,limit)=>{if(d<=limit&&(!best||d<best.distance))best={point:{x:q.x,y:q.y},distance:d};};
+    for(const road of roads){
+        if(road.id===excludeId||road.kind!=='road')continue;
+        for(const end of [road.a,road.b])consider(end,len(p,end),1.25);
+        const q=projectOnRoad(p,road);
+        if(q.t<=.001||q.t>=.999)continue;
+        const roadLen=len(road.a,road.b);
+        const ownLen=otherEnd?len(p,otherEnd):0;
+        const transverse=!ownLen||Math.abs((p.x-otherEnd.x)*(road.b.y-road.a.y)-(p.y-otherEnd.y)*(road.b.x-road.a.x))/(ownLen*roadLen)>.25;
+        consider(q,len(p,q),transverse?roadWidth(road)/2+.65:.8);
+    }
+    return best;
+}
+function connectedRoadEnds(road,roads){
+    const a=nearestConnection(road.a,road.b,roads,road.id)?.point||road.a;
+    const b=nearestConnection(road.b,a,roads,road.id)?.point||road.b;
+    return len(a,b)>.25?{a,b}:{a:road.a,b:road.b};
+}
 const dividerLabels = {dashed:'Discontinua',solid:'Continua',double:'Doble continua',solid_dashed:'Continua / discontinua',dashed_solid:'Discontinua / continua',none:'Sin línea'};
 const directionLabels = {forward:'A → B',backward:'B → A'};
 const defaultDirections = (count,mode='two_way') => Array.from({length:count},(_,i)=>mode==='forward'?'forward':mode==='backward'?'backward':i<Math.floor(count/2)?'backward':'forward');
@@ -33,7 +68,7 @@ function resizeRoad(e,length,angle){
 const roadAngle = e=>Math.atan2(e.b.y-e.a.y,e.b.x-e.a.x)*180/Math.PI;
 const clean = raw => {
     if (!raw || raw.version !== 1 || !Array.isArray(raw.elements) || raw.elements.length>500) throw Error('Formato de escenario incompatible.');
-    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),elements:raw.elements.map(value=>{
+    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,elements:raw.elements.map(value=>{
         if (!value || !Object.prototype.hasOwnProperty.call(kinds,value.kind)) throw Error('Elemento desconocido.');
         const e={id:uid(),kind:value.kind,name:String(value.name||kinds[value.kind]).slice(0,100),a:point(value.a),angle:finite(value.angle,0,-360,360)};
         if (e.kind==='road'||e.kind==='measure'){
@@ -44,6 +79,8 @@ const clean = raw => {
             e.lanes=Math.round(finite(value.lanes,2,1,8));
             e.laneWidth=finite(value.laneWidth,3.5,2,5);
             e.sidewalk=Boolean(value.sidewalk);
+            e.surface=surfaceType(value.surface);
+            e.surfacePriority=value.surfacePriority===1?1:0;
             roadOptions(e,value);
         }
         if(vehicleKinds.has(e.kind)) e.moving=Boolean(value.moving);
@@ -90,6 +127,8 @@ async function boot(){
     templates=readStorage(storageKey+'.templates',[]);
     if(!Array.isArray(templates))templates=[];
     const selectedElement=()=>scene.elements.find(e=>e.id===selected);
+    const sceneRoads=()=>scene.elements.filter(e=>e.kind==='road');
+    const snapConnection=(p,otherEnd,excludeId)=>scene.autoJoin?nearestConnection(p,otherEnd,sceneRoads(),excludeId)?.point||p:p;
     const before=()=>{history.push(clone(scene));if(history.length>40)history.shift();};
     const changed=()=>{dirty=true;status('Cambios sin guardar');};
     const save=()=>{
@@ -176,9 +215,16 @@ async function boot(){
         const step=camera.zoom<.5?10:5;
         for(let x=Math.floor(lo.x/step)*step;x<hi.x;x+=step)line(grid,{x,y:lo.y},{x,y:hi.y},0x324657,x===0?2/scale():1/scale(),.55);
         for(let y=Math.floor(lo.y/step)*step;y<hi.y;y+=step)line(grid,{x:lo.x,y},{x:hi.x,y},0x324657,y===0?2/scale():1/scale(),.55);
-        const roadElements=scene.elements.filter(e=>e.kind==='road');
+        const roadElements=sceneRoads().sort((a,b)=>(a.surfacePriority||0)-(b.surfacePriority||0));
         for(const e of roadElements)if(e.sidewalk)roadFill(roads,e,roadWidth(e)+2,0x85939a);
-        for(const e of roadElements)roadFill(roads,e,roadWidth(e),0x44505b);
+        for(let i=0;i<roadElements.length;i++){
+            const e=roadElements[i];
+            for(let j=i+1;j<roadElements.length;j++){
+                const other=roadElements[j];
+                for(const a of [e.a,e.b])for(const b of [other.a,other.b])if(len(a,b)<.05)roads.circle((a.x+b.x)/2,(a.y+b.y)/2,Math.max(roadWidth(e),roadWidth(other))/2).fill(roadSurface(other).color);
+            }
+        }
+        for(const e of roadElements)roadFill(roads,e,roadWidth(e),roadSurface(e).color);
         for(const e of roadElements){
             const w=roadWidth(e);
             roadMarks(e,-w/2+.14,0xf1f5f9,e.edges[0],roadElements);
@@ -246,6 +292,7 @@ async function boot(){
     }
     function refresh(){
         $('ev-name').value=scene.name;
+        $('ev-auto-join').checked=scene.autoJoin;
         const current=selectedElement(),props=$('ev-properties'),list=$('ev-objects');
         props.replaceChildren();list.replaceChildren();
         $('ev-selection').textContent=current?kinds[current.kind]:'Sin selección';
@@ -266,6 +313,11 @@ async function boot(){
                 },{min:1,max:8,step:1});
                 field(props,'Ancho de carril (m)','number',current.laneWidth,v=>current.laneWidth=finite(v,current.laneWidth,2,5),{min:2,max:5,step:.1});
                 field(props,'Banquetas','checkbox',current.sidewalk,v=>current.sidewalk=v);
+                dropdown(props,'Material de vía',surfaceType(current.surface),Object.fromEntries(Object.entries(surfaces).map(([key,value])=>[key,value.label])),v=>current.surface=v);
+                dropdown(props,'Pavimento en el encuentro',String(current.surfacePriority||0),{'0':'Normal','1':'Prioritario'},v=>current.surfacePriority=Number(v));
+                const joinButton=document.createElement('button');joinButton.type='button';joinButton.textContent='Conectar extremos';
+                joinButton.onclick=()=>{if(simulation)return;const ends=connectedRoadEnds(current,sceneRoads());if(len(ends.a,current.a)<.001&&len(ends.b,current.b)<.001){status('No hay otra vía lo suficientemente cerca.');return;}before();Object.assign(current,ends);changed();refresh();};
+                props.appendChild(joinButton);
                 dropdown(props,'Sentido de circulación',roadMode(current),{two_way:'Doble sentido',forward:'Un sentido · A → B',backward:'Un sentido · B → A',custom:'Por carril'},v=>{if(v!=='custom')current.directions=defaultDirections(current.lanes,v);});
                 for(let i=0;i<current.lanes;i++){
                     dropdown(props,'Carril '+(i+1),current.directions[i],directionLabels,v=>current.directions[i]=v);
@@ -309,7 +361,10 @@ async function boot(){
         before();
         const e={kind,id:uid(),name:kinds[kind]+' '+(scene.elements.filter(x=>x.kind===kind).length+1),a,angle:0};
         if(b)e.b=b;
-        if(kind==='road')roadOptions(Object.assign(e,{lanes:2,laneWidth:3.5,sidewalk:true}));
+        if(kind==='road'){
+            roadOptions(Object.assign(e,{lanes:2,laneWidth:3.5,sidewalk:true,surface:'asphalt',surfacePriority:0}));
+            if(scene.autoJoin)Object.assign(e,connectedRoadEnds(e,sceneRoads()));
+        }
         if(vehicleKinds.has(kind))e.moving=false;
         if(kind==='note')e.description='Nueva observación';
         scene.elements.push(e);selected=e.id;changed();refresh();
@@ -319,7 +374,7 @@ async function boot(){
         if(tool==='pan'||event.button===1||event.button===2){drag={camera:true,p,x:camera.x,y:camera.y};app.canvas.setPointerCapture(event.pointerId);return;}
         if(simulation||event.button!==0)return;
         if(tool==='road'||tool==='measure'){
-            const q=snap(w);
+            const q=tool==='road'?snapConnection(snap(w),pending,null):snap(w);
             if(!pending){pending=q;hover=q;draw();return;}
             if(len(pending,q)<.25)return;
             const a=pending;pending=null;hover=null;create(tool,a,q);return;
@@ -342,16 +397,30 @@ async function boot(){
             const e=scene.elements.find(x=>x.id===drag.id);if(!e)return;
             const delta={x:Math.round((w.x-drag.p.x)*4)/4,y:Math.round((w.y-drag.p.y)*4)/4};
             if(drag.endpoint){
-                const target=snap(w),opposite=drag.endpoint==='a'?e.b:e.a;
+                const opposite=drag.endpoint==='a'?e.b:e.a,target=e.kind==='road'?snapConnection(snap(w),opposite,e.id):snap(w);
                 if(len(target,opposite)>.25){drag.moved=drag.moved||len(target,e[drag.endpoint])>.001;e[drag.endpoint]=target;}
             }else{
                 Object.assign(e,translated(clone(drag.original),delta.x,delta.y));drag.moved=drag.moved||delta.x!==0||delta.y!==0;
             }
             draw();return;
         }
-        if(pending){hover=snap(w);draw();}
+        if(pending){hover=tool==='road'?snapConnection(snap(w),pending,null):snap(w);draw();}
     });
-    function endDrag(){if(drag?.id){if(drag.moved)changed();else history.pop();refresh();}drag=null;}
+    function endDrag(){
+        if(drag?.id){
+            const e=scene.elements.find(x=>x.id===drag.id);
+            if(drag.moved){
+                if(e?.kind==='road'&&scene.autoJoin&&!drag.endpoint){
+                    const a=nearestConnection(e.a,e.b,sceneRoads(),e.id),b=nearestConnection(e.b,e.a,sceneRoads(),e.id);
+                    const match=a&&b?(a.distance<=b.distance?{from:e.a,to:a.point}:{from:e.b,to:b.point}):a?{from:e.a,to:a.point}:b?{from:e.b,to:b.point}:null;
+                    if(match)translated(e,match.to.x-match.from.x,match.to.y-match.from.y);
+                }
+                changed();
+            }else history.pop();
+            refresh();
+        }
+        drag=null;
+    }
     app.canvas.addEventListener('pointerup',endDrag);
     app.canvas.addEventListener('pointercancel',endDrag);
     app.canvas.addEventListener('contextmenu',event=>event.preventDefault());
@@ -365,6 +434,7 @@ async function boot(){
     $('ev-delete').onclick=()=>{if(simulation||!selectedElement())return;before();scene.elements=scene.elements.filter(e=>e.id!==selected);selected=null;changed();refresh();};
     $('ev-undo').onclick=()=>{if(simulation||!history.length)return;scene=history.pop();selected=null;changed();refresh();};
     $('ev-name').addEventListener('change',()=>{scene.name=$('ev-name').value.trim()||'Proyecto sin título';changed();});
+    $('ev-auto-join').onchange=()=>{if(simulation){$('ev-auto-join').checked=scene.autoJoin;return;}before();scene.autoJoin=$('ev-auto-join').checked;changed();refresh();};
     $('ev-save').onclick=save;
     $('ev-new').onclick=()=>{if(dirty&&!confirm('¿Descartar cambios sin guardar?'))return;resetPhysics();scene=blank();selected=null;history=[];center();setTool('select');changed();refresh();};
     $('ev-export').onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(scene,null,2)],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download=(scene.name.replace(/[^a-zA-Z0-9_-]+/g,'-')||'escenario')+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
@@ -378,17 +448,21 @@ async function boot(){
     function insertPreset(name){
         if(simulation)return;
         const c=toWorld(centerScreen());
-        const addRoad=(a,b,lanes=2,flow='two_way',label='Calle')=>roadOptions({id:uid(),kind:'road',name:label,a:{x:a[0]+c.x,y:a[1]+c.y},b:{x:b[0]+c.x,y:b[1]+c.y},lanes,laneWidth:3.5,sidewalk:true,angle:0,directions:defaultDirections(lanes,flow)});
+        const addRoad=(a,b,lanes=2,flow='two_way',label='Calle',surface='asphalt',surfacePriority=0)=>roadOptions({id:uid(),kind:'road',name:label,a:{x:a[0]+c.x,y:a[1]+c.y},b:{x:b[0]+c.x,y:b[1]+c.y},lanes,laneWidth:3.5,sidewalk:true,angle:0,directions:defaultDirections(lanes,flow),surface,surfacePriority});
         const elements={
             cross:()=>[addRoad([-38,0],[38,0],2,'two_way','Calle principal'),addRoad([0,-32],[0,32],2,'two_way','Calle transversal')],
             tee:()=>[addRoad([-38,0],[38,0],2,'two_way','Calle principal'),addRoad([0,0],[0,32],2,'two_way','Calle lateral')],
             oblique:()=>[addRoad([-38,0],[38,0],2,'two_way','Calle principal'),addRoad([0,0],[23,30],2,'two_way','Entronque oblicuo')],
-            avenue:()=>[addRoad([-46,-5],[46,-5],2,'backward','Avenida · calzada norte'),addRoad([-46,5],[46,5],2,'forward','Avenida · calzada sur'),addRoad([0,-33],[0,33],2,'two_way','Calle transversal')]
+            avenue:()=>[addRoad([-46,-5],[46,-5],2,'backward','Avenida · calzada norte'),addRoad([-46,5],[46,5],2,'forward','Avenida · calzada sur'),addRoad([0,-33],[0,33],2,'two_way','Calle transversal')],
+            mixed:()=>[addRoad([-38,0],[38,0],2,'two_way','Vía de asfalto','asphalt',1),addRoad([0,-32],[0,32],2,'two_way','Vía de concreto','concrete')],
+            cointzio:()=>[addRoad([-48,0],[48,0],2,'two_way','Morelia–Pátzcuaro · esquema','asphalt',1),addRoad([0,0],[28,34],2,'two_way','Av. Cointzio · por verificar','asphalt')]
         }[name]?.();
         if(!elements||scene.elements.length+elements.length>500){status('No se puede insertar el cruce.');return;}
         before();scene.elements.push(...elements);selected=elements[0].id;setTool('select');changed();refresh();$('ev-center').click();
+        if(name==='cointzio')status('Cointzio: esquema preliminar; geometría, carriles y materiales no verificados.');
     }
     $('ev-preset-insert').onclick=()=>insertPreset($('ev-preset-list').value);
+    $('ev-regional-insert').onclick=()=>insertPreset($('ev-regional-list').value);
     function refreshTemplates(){
         const select=$('ev-template-list');select.replaceChildren(new Option('Elegir escenario',''));
         templates.forEach((t,i)=>select.add(new Option(String(t?.name||'Escenario'),String(i))));
@@ -456,4 +530,5 @@ async function boot(){
 }
 
 boot().catch(error=>{console.error(error);const status=$('ev-status');if(status)status.textContent='Error al iniciar el editor: '+(error?.message||'Error desconocido');});
+
 

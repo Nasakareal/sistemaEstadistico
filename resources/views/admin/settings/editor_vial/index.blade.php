@@ -34,6 +34,7 @@
             <button class="ev-tool" type="button" data-tool="pan"><i class="fas fa-hand-paper"></i> Mover vista</button>
             <h3>Infraestructura</h3>
             <button class="ev-tool" type="button" data-tool="road"><i class="fas fa-road"></i> Dibujar calle</button>
+            <label class="ev-auto-join"><input id="ev-auto-join" type="checkbox" checked> Unión automática</label>
             <button class="ev-tool" type="button" data-tool="crosswalk"><i class="fas fa-bars"></i> Paso peatonal</button>
             <button class="ev-tool" type="button" data-tool="sign"><i class="fas fa-exclamation-triangle"></i> Señal</button>
             <h3>Participantes</h3>
@@ -50,6 +51,12 @@
                 <option value="avenue">Avenida con calzadas separadas</option>
             </select>
             <button id="ev-preset-insert" type="button"><i class="fas fa-plus"></i> Insertar cruce</button>
+            <h3>Escenarios preinstalados</h3>
+            <select id="ev-regional-list" aria-label="Escenario preinstalado">
+                <option value="cointzio">Morelia · Cointzio (preliminar)</option>
+                <option value="mixed">Auditoría urbana · pavimento mixto</option>
+            </select>
+            <button id="ev-regional-insert" type="button"><i class="fas fa-plus"></i> Insertar escenario</button>
             <h3>Biblioteca local</h3>
             <button id="ev-template-save" type="button"><i class="fas fa-plus"></i> Guardar infraestructura</button>
             <select id="ev-template-list" aria-label="Escenarios guardados"><option value="">Elegir escenario</option></select>

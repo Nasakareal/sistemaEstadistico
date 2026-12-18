@@ -1,0 +1,87 @@
+@extends('adminlte::page')
+
+@section('title', 'Editor vial 2D')
+
+@section('css')
+    <link rel="stylesheet" href="{{ asset('css/editor-vial.css') }}">
+@stop
+
+@section('content_header')
+    <div class="ev-heading">
+        <div><h1>Editor vial 2D</h1><p>Infraestructura, croquis y auditorías viales</p></div>
+        <a href="{{ route('settings.reconstructor_transito.index') }}" class="btn btn-sm btn-outline-secondary">Editor anterior</a>
+    </div>
+@stop
+
+@section('content')
+<div id="editor-vial" data-user="{{ auth()->id() }}">
+    <div class="ev-topbar">
+        <input id="ev-name" aria-label="Nombre del proyecto" value="Proyecto sin título" maxlength="100">
+        <div class="ev-actions">
+            <button id="ev-new" type="button"><i class="fas fa-file"></i> Nuevo</button>
+            <button id="ev-save" type="button"><i class="fas fa-save"></i> Guardar borrador</button>
+            <button id="ev-export" type="button"><i class="fas fa-download"></i> Exportar</button>
+            <button id="ev-import" type="button"><i class="fas fa-folder-open"></i> Importar</button>
+            <input id="ev-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <span id="ev-status" role="status">Iniciando editor…</span>
+    </div>
+
+    <div class="ev-workspace">
+        <aside class="ev-panel ev-left">
+            <h2>Herramientas</h2>
+            <button class="ev-tool active" type="button" data-tool="select"><i class="fas fa-mouse-pointer"></i> Seleccionar</button>
+            <button class="ev-tool" type="button" data-tool="pan"><i class="fas fa-hand-paper"></i> Mover vista</button>
+            <h3>Infraestructura</h3>
+            <button class="ev-tool" type="button" data-tool="road"><i class="fas fa-road"></i> Dibujar calle</button>
+            <button class="ev-tool" type="button" data-tool="crosswalk"><i class="fas fa-bars"></i> Paso peatonal</button>
+            <button class="ev-tool" type="button" data-tool="sign"><i class="fas fa-exclamation-triangle"></i> Señal</button>
+            <h3>Participantes</h3>
+            <button class="ev-tool" type="button" data-tool="car"><i class="fas fa-car"></i> Automóvil</button>
+            <button class="ev-tool" type="button" data-tool="truck"><i class="fas fa-truck-pickup"></i> Camioneta</button>
+            <h3>Auditoría</h3>
+            <button class="ev-tool" type="button" data-tool="measure"><i class="fas fa-ruler"></i> Medición</button>
+            <button class="ev-tool" type="button" data-tool="note"><i class="fas fa-sticky-note"></i> Observación</button>
+            <h3>Biblioteca local</h3>
+            <button id="ev-template-save" type="button"><i class="fas fa-plus"></i> Guardar infraestructura</button>
+            <select id="ev-template-list" aria-label="Escenarios guardados"><option value="">Elegir escenario</option></select>
+            <button id="ev-template-insert" type="button">Insertar escenario</button>
+        </aside>
+
+        <main class="ev-main">
+            <div class="ev-canvasbar">
+                <span id="ev-help">Selecciona un elemento o dibuja una calle.</span>
+                <button id="ev-undo" type="button" title="Deshacer"><i class="fas fa-undo"></i></button>
+                <button id="ev-delete" type="button" title="Eliminar selección"><i class="fas fa-trash"></i></button>
+                <button id="ev-zoom-out" type="button" title="Alejar">−</button>
+                <span id="ev-zoom">100%</span>
+                <button id="ev-zoom-in" type="button" title="Acercar">+</button>
+                <button id="ev-center" type="button" title="Centrar"><i class="fas fa-crosshairs"></i></button>
+            </div>
+            <div id="ev-stage" aria-label="Lienzo del editor vial"></div>
+            <div class="ev-footer">
+                <span id="ev-coordinate">X: 0.0 m · Y: 0.0 m</span>
+                <span>Cuadrícula: 5 m</span>
+            </div>
+            <div class="ev-playback">
+                <button id="ev-play" type="button"><i class="fas fa-play"></i> Vista previa física</button>
+                <button id="ev-reset" type="button"><i class="fas fa-stop"></i> Restablecer</button>
+                <span id="ev-time">0.0 s</span>
+                <small>Demostración visual, no cálculo pericial.</small>
+            </div>
+        </main>
+
+        <aside class="ev-panel ev-right">
+            <h2>Propiedades</h2>
+            <p id="ev-selection">Sin selección</p>
+            <div id="ev-properties"></div>
+            <h3>Elementos de la escena</h3>
+            <div id="ev-objects"></div>
+        </aside>
+    </div>
+</div>
+@stop
+
+@section('js')
+    <script src="{{ asset('js/editor-vial.js') }}"></script>
+@stop

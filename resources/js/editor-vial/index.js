@@ -1,3 +1,4 @@
+import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import Matter from 'matter-js';
 
@@ -329,4 +330,4 @@ async function boot(){
     refreshTemplates();refresh();$('ev-center').click();status('Editor disponible');
 }
 
-boot().catch(error=>{console.error(error);const status=$('ev-status');if(status)status.textContent='No fue posible iniciar el motor gráfico.';});
+boot().catch(error=>{console.error(error);const status=$('ev-status');if(status)status.textContent='Error al iniciar el editor: '+(error?.message||'Error desconocido');});

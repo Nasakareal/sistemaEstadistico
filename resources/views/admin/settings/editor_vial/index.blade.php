@@ -3,7 +3,7 @@
 @section('title', 'Editor vial 2D')
 
 @section('css')
-    <link rel="stylesheet" href="{{ asset('css/editor-vial.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/editor-vial.css') }}?v={{ filemtime(public_path('css/editor-vial.css')) }}">
 @stop
 
 @section('content_header')
@@ -83,5 +83,9 @@
 @stop
 
 @section('js')
-    <script src="{{ asset('js/editor-vial.js') }}"></script>
+    @if(file_exists(public_path('js/editor-vial.js')))
+        <script src="{{ asset('js/editor-vial.js') }}?v={{ filemtime(public_path('js/editor-vial.js')) }}"></script>
+    @else
+        <script>document.getElementById('ev-status').textContent = 'Falta compilar el editor. Ejecuta npm run dev.';</script>
+    @endif
 @stop

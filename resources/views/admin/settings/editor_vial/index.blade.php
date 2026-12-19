@@ -103,6 +103,7 @@
                     <span id="ev-time">0.0 s</span>
                 </div>
                 <div id="ev-review-warning" role="alert" hidden><strong>Reproducción detenida</strong><span>Los contornos aproximados se superponen. Revisa las posiciones y los tiempos documentados; no se calcula una respuesta física.</span></div>
+                <p id="ev-playback-guide" role="status" hidden></p>
                 <small>Revisión visual de posiciones registradas. No calcula impactos.</small>
             </div>
         </main>
@@ -111,6 +112,7 @@
             <h2>Panel de trabajo</h2>
             <div class="ev-inspector-tabs" role="group" aria-label="Panel de trabajo">
                 <button type="button" data-inspector="route" class="active" aria-pressed="true">Recorrido</button>
+                <button type="button" data-inspector="contact" aria-pressed="false">Contacto</button>
                 <button type="button" data-inspector="properties" aria-pressed="false">Datos</button>
                 <button type="button" data-inspector="scene" aria-pressed="false">Escena</button>
             </div>
@@ -119,12 +121,14 @@
                 <label for="ev-route-view">Recorridos en el plano</label>
                 <select id="ev-route-view"><option value="all">Todos los participantes</option><option value="selected">Solo seleccionado</option><option value="none">Ocultar recorridos</option></select>
                 <div id="ev-route-legend" aria-label="Participantes y colores"></div>
-                <button id="ev-contact-add" type="button"><i class="fas fa-map-marker-alt"></i> Marcar contacto observado</button>
+                <button id="ev-contact-add" type="button"><i class="fas fa-map-marker-alt"></i> Registro de contacto</button>
                 <label for="ev-route-vehicle" class="ev-visually-hidden">Vehículo</label>
                 <select id="ev-route-vehicle"><option value="">Selecciona un vehículo</option></select>
                 <p id="ev-route-empty" class="ev-model-note">Coloca un vehículo o selecciónalo en el plano para marcar su recorrido.</p>
                 <section id="ev-route-panel" hidden>
                     <div class="ev-route-progress" id="ev-route-progress" role="status"></div>
+                    <label for="ev-route-source">Fuente de las posiciones</label>
+                    <input id="ev-route-source" type="text" maxlength="200" placeholder="Video, levantamiento, registro…">
                     <div class="ev-route-form">
                         <label for="ev-route-time">Siguiente tiempo (s)<input id="ev-route-time" type="number" min="0.01" max="600" step="0.01" value="1"></label>
                     </div>
@@ -134,6 +138,13 @@
                     <details class="ev-route-details">
                         <summary>Posiciones registradas</summary>
                         <div id="ev-route-list"></div>
+                        <button id="ev-route-clear" type="button" disabled>Borrar recorrido</button>
+                    </details>
+                    <details class="ev-route-details">
+                        <summary>Importar posiciones registradas</summary>
+                        <button id="ev-route-import" type="button">Cargar tabla CSV</button>
+                        <input id="ev-route-file" type="file" accept=".csv,text/csv" hidden>
+                        <p class="ev-model-note">Columnas: tiempo_s, x_m, y_m, orientacion_grados. La primera fila de datos debe tener tiempo 0; utiliza coordenadas del plano y tiempos documentados.</p>
                     </details>
                     <details class="ev-route-details">
                         <summary>Velocidad y orientación</summary>
@@ -146,6 +157,31 @@
                         <label for="ev-route-angle">Orientación manual (°)</label>
                         <input id="ev-route-angle" type="number" min="-360" max="360" step="1" value="0" disabled>
                     </details>
+                </section>
+            </section>
+            <section id="ev-inspector-contact" hidden>
+                <label for="ev-contact-records">Registros de contacto</label>
+                <select id="ev-contact-records"><option value="">Seleccionar contacto</option></select>
+                <button id="ev-contact-new" type="button">+ Ubicar contacto documentado</button>
+                <p id="ev-contact-empty" class="ev-model-note">Marca el lugar del contacto según tu evidencia y vincula los vehículos identificados.</p>
+                <section id="ev-contact-record" hidden>
+                    <div class="ev-evidence-summary">
+                        <strong id="ev-contact-summary" role="status"></strong>
+                        <p id="ev-contact-missing"></p>
+                    </div>
+                    <label for="ev-contact-name">Nombre de la marca</label>
+                    <input id="ev-contact-name" maxlength="100" type="text">
+                    <label for="ev-contact-source">Evidencia o fuente</label>
+                    <textarea id="ev-contact-source" maxlength="200" rows="2" placeholder="Referencia a fotografía, croquis o video"></textarea>
+                    <label for="ev-contact-time">Tiempo documentado (s, opcional)</label>
+                    <input id="ev-contact-time" type="number" min="0" max="600" step="0.1" placeholder="Sin dato">
+                    <div class="ev-contact-actions">
+                        <button id="ev-contact-move" type="button">Mover marca</button>
+                        <button id="ev-contact-remove" type="button">Eliminar marca</button>
+                    </div>
+                    <h3>Participantes identificados</h3>
+                    <p class="ev-model-note">Marca los vehículos que correspondan y abre sus recorridos. El registro no altera las posiciones ni predice el impacto.</p>
+                    <div id="ev-contact-participants"></div>
                 </section>
             </section>
             <section id="ev-inspector-properties" hidden>

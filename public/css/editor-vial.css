@@ -44,3 +44,13 @@
 .ev-auto-join{display:flex;align-items:center;gap:6px;margin:5px 0 10px;color:var(--ev-muted);font-size:12px}.ev-auto-join input{accent-color:#38bdf8;width:15px;height:15px;margin:0}.ev-left #ev-regional-list{font-size:12px}.ev-panel{overflow-x:hidden}.ev-left button{text-overflow:ellipsis;overflow:hidden}#ev-properties button{width:100%;margin:3px 0 10px;font-size:12px}
 
 .ev-aux-properties{border:1px solid var(--ev-border);border-radius:6px;padding:8px 6px;margin:8px 0 12px;background:#15202b}.ev-aux-properties strong{display:block;color:#86cee9;font-size:12px;margin-bottom:8px}#ev-reference-note{flex:1 0 100%;font-size:11px;color:#e5c998;line-height:1.4}
+
+#ev-vehicle-search{width:100%;margin:4px 0 6px}
+#ev-vehicle-count{color:#8caabd;font-size:10px;font-weight:400}
+#ev-vehicle-catalog{max-height:275px;overflow-y:auto;padding-right:3px;display:grid;gap:4px}
+#editor-vial .ev-catalog-card{display:grid;grid-template-columns:65px minmax(0,1fr);align-items:center;gap:5px;width:100%;white-space:normal;text-align:left;padding:4px;font-size:11px;line-height:1.2;min-height:43px;margin:0}
+.ev-catalog-card canvas{width:65px;height:34px;display:block}
+.ev-catalog-card span{overflow-wrap:anywhere}
+.ev-prop-preview{display:block;width:100%;height:auto;border-radius:5px;background:#15202b;border:1px solid var(--ev-border);margin:4px 0 8px}
+.ev-model-note{display:block;color:var(--ev-muted);margin:4px 0 10px;font-size:11px;line-height:1.4}
+#ev-properties input[type="color"]{height:34px;padding:3px}

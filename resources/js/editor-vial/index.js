@@ -340,7 +340,7 @@ async function boot(){
     }
     function removeElement(id){
         before();scene.elements=scene.elements.filter(e=>e.id!==id);
-        for(const e of contacts())e.participantIds=(e.participantIds||[]).filter(p=>p!==id);
+        for(const e of contacts()){e.participantIds=(e.participantIds||[]).filter(p=>p!==id);if(e.participantIds.length!==2)e.proposal=false;}
         if(selected===id)selected=null;
         if(contactFocus===id)contactFocus=null;
         setTool('select');changed();refresh();
@@ -1423,7 +1423,7 @@ async function boot(){
         if(!duration){status('Selecciona un vehículo y añade una posición documentada.');return;}
         if(playing){playing=false;syncPlayback();return;}
         if(!simulation){setTool('select');simulation={mode:'route',duration};elapsed=0;pending=null;drag=null;}
-        if(reviewBlocked||elapsed>=duration)elapsed=0;
+        if(reviewBlocked||elapsed>=duration){elapsed=0;simulation.stop=null;simulation.checked=0;}
         reviewBlocked=false;
         if(overlapAt(elapsed)){blockReview();refresh();return;}
         playing=true;status('Reproducción 2D · revisión visual');refresh();

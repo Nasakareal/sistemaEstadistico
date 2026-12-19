@@ -37,6 +37,7 @@
             <button class="ev-tool" type="button" data-tool="road"><i class="fas fa-road"></i> Dibujar calle</button>
             <label class="ev-auto-join"><input id="ev-auto-join" type="checkbox" checked> Unión automática</label>
             <button class="ev-tool" type="button" data-tool="median"><i class="fas fa-tree"></i> Dibujar camellón</button>
+            <button class="ev-tool" type="button" data-tool="junction"><i class="fas fa-road"></i> Área de unión</button>
             <button class="ev-tool" type="button" data-tool="crosswalk"><i class="fas fa-bars"></i> Paso peatonal</button>
             <button class="ev-tool" type="button" data-tool="sign"><i class="fas fa-exclamation-triangle"></i> Señal</button>
             <h3>Entorno construido</h3>
@@ -76,6 +77,7 @@
         <main class="ev-main">
             <div class="ev-canvasbar">
                 <span id="ev-help">Selecciona un elemento o dibuja una calle.</span>
+                <label class="ev-label-control">Etiquetas <select id="ev-label-mode"><option value="participants">Vehículos</option><option value="selected">Solo selección</option><option value="all">Todas</option></select></label>
                 <button id="ev-undo" type="button" title="Deshacer"><i class="fas fa-undo"></i></button>
                 <button id="ev-delete" type="button" title="Eliminar selección"><i class="fas fa-trash"></i></button>
                 <button id="ev-zoom-out" type="button" title="Alejar">−</button>
@@ -89,18 +91,47 @@
                 <span>Cuadrícula: 5 m</span>
             </div>
             <div class="ev-playback">
-                <button id="ev-play" type="button"><i class="fas fa-play"></i> Vista previa física</button>
-                <button id="ev-reset" type="button"><i class="fas fa-stop"></i> Restablecer</button>
-                <span id="ev-time">0.0 s</span>
-                <small>Demostración visual, no cálculo pericial.</small>
+                <div class="ev-playback-actions">
+                    <button id="ev-play" type="button" disabled>Reproducir recorrido</button>
+                    <button id="ev-reset" type="button">Volver a editar</button>
+                    <button id="ev-physics" type="button">Demostración física</button>
+                </div>
+                <div class="ev-timeline-row">
+                    <label for="ev-timeline">Tiempo</label>
+                    <input id="ev-timeline" type="range" min="0" max="1" step="0.01" value="0" disabled>
+                    <span id="ev-time">0.0 s</span>
+                </div>
+                <small>Recorrido según observaciones. No calcula impactos.</small>
             </div>
         </main>
 
         <aside class="ev-panel ev-right">
             <h2>Propiedades</h2>
             <p id="ev-selection">Sin selección</p>
-            <div id="ev-properties"></div>
+            <section id="ev-route-panel" hidden>
+                <h3>Recorrido y velocidad</h3>
+                <label for="ev-observed-speed">Velocidad documentada (km/h)</label>
+                <input id="ev-observed-speed" type="number" min="0" max="300" step="0.1" placeholder="Sin dato">
+                <label for="ev-speed-source">Fuente de la velocidad</label>
+                <input id="ev-speed-source" type="text" maxlength="200" placeholder="Video, registro, declaración…">
+                <p class="ev-model-note">La velocidad se registra como dato; no modifica el recorrido.</p>
+                <div class="ev-route-form">
+                    <label>Tiempo (s)<input id="ev-route-time" type="number" min="0.01" max="600" step="0.1" value="1"></label>
+                    <label>Orientación (°)<input id="ev-route-angle" type="number" min="-360" max="360" step="1" value="0"></label>
+                </div>
+                <button id="ev-route-add" type="button">+ Marcar siguiente posición</button>
+                <p class="ev-model-note">Escribe el tiempo y pulsa el botón. Después marca la posición en el plano.</p>
+                <div id="ev-route-list"></div>
+            </section>
+            <details class="ev-properties-box" open>
+                <summary>Datos del elemento</summary>
+                <div id="ev-properties"></div>
+            </details>
             <h3>Elementos de la escena</h3>
+            <div class="ev-folder-controls">
+                <button id="ev-folder-collapse" type="button">Cerrar carpetas</button>
+                <button id="ev-folder-expand" type="button">Abrir carpetas</button>
+            </div>
             <div id="ev-objects"></div>
         </aside>
     </div>
@@ -114,3 +145,4 @@
         <script>document.getElementById('ev-status').textContent = 'Falta compilar el editor. Ejecuta npm run dev.';</script>
     @endif
 @stop
+

@@ -84,7 +84,7 @@
                 <button id="ev-zoom-out" type="button" title="Alejar">−</button>
                 <span id="ev-zoom">100%</span>
                 <button id="ev-zoom-in" type="button" title="Acercar">+</button>
-                <button id="ev-center" type="button" title="Centrar"><i class="fas fa-crosshairs"></i></button>
+                <button id="ev-center" type="button" title="Encuadrar escena y recorridos"><i class="fas fa-crosshairs"></i> Ver todo</button>
             </div>
             <div id="ev-stage" aria-label="Lienzo del editor vial"></div>
             <div class="ev-footer">
@@ -116,22 +116,49 @@
                 <button type="button" data-inspector="properties" aria-pressed="false">Datos</button>
                 <button type="button" data-inspector="scene" aria-pressed="false">Escena</button>
             </div>
+            <div id="ev-preview-mode" hidden>
+                <strong id="ev-preview-mode-label">Vista de revisión</strong>
+                <button id="ev-edit-preview" type="button">Volver a editar</button>
+            </div>
             <p id="ev-selection">Sin selección</p>
             <section id="ev-inspector-route">
-                <label for="ev-route-view">Recorridos en el plano</label>
-                <select id="ev-route-view"><option value="all">Todos los participantes</option><option value="selected">Solo seleccionado</option><option value="none">Ocultar recorridos</option></select>
-                <div id="ev-route-legend" aria-label="Participantes y colores"></div>
-                <button id="ev-contact-add" type="button"><i class="fas fa-map-marker-alt"></i> Registro de contacto</button>
-                <label for="ev-route-vehicle" class="ev-visually-hidden">Vehículo</label>
+                <label for="ev-route-vehicle">Vehículo seleccionado</label>
                 <select id="ev-route-vehicle"><option value="">Selecciona un vehículo</option></select>
+                <details id="ev-participants-details" class="ev-participants-details">
+                    <summary>Participantes y recorridos</summary>
+                    <label for="ev-route-view">Mostrar recorridos</label>
+                    <select id="ev-route-view"><option value="all">Todos los participantes</option><option value="selected">Solo seleccionado</option><option value="none">Ocultar recorridos</option></select>
+                    <div id="ev-route-legend" aria-label="Participantes y colores"></div>
+                    <button id="ev-contact-add" type="button"><i class="fas fa-map-marker-alt"></i> Registro de contacto</button>
+                </details>
                 <p id="ev-route-empty" class="ev-model-note">Coloca un vehículo o selecciónalo en el plano para marcar su recorrido.</p>
                 <section id="ev-route-panel" hidden>
                     <div class="ev-route-progress" id="ev-route-progress" role="status"></div>
+                    <button id="ev-route-fit" type="button">Ver recorrido completo</button>
+                    <div class="ev-rotation">
+                        <label for="ev-initial-angle">Orientación inicial (°)</label>
+                        <div class="ev-rotation-buttons">
+                            <button id="ev-rotate-left" type="button" title="Girar 90 grados a la izquierda" aria-label="Girar 90 grados a la izquierda">↶ 90°</button>
+                            <input id="ev-initial-angle" type="number" min="-360" max="360" step="0.1" value="0">
+                            <button id="ev-rotate-right" type="button" title="Girar 90 grados a la derecha" aria-label="Girar 90 grados a la derecha">90° ↷</button>
+                        </div>
+                        <button id="ev-rotate-flip" type="button">Invertir frente 180°</button>
+                        <p class="ev-model-note">También puedes arrastrar el círculo Frente junto al vehículo.</p>
+                        <label for="ev-heading-mode">Orientación en reproducción</label>
+                        <select id="ev-heading-mode">
+                            <option value="track">Seguir el trazo (visual)</option>
+                            <option value="recorded">Orientaciones registradas</option>
+                            <option value="reverse">Frente opuesto (reversa visual)</option>
+                        </select>
+                    </div>
                     <label for="ev-route-source">Fuente de las posiciones</label>
                     <input id="ev-route-source" type="text" maxlength="200" placeholder="Video, levantamiento, registro…">
                     <div class="ev-route-form">
                         <label for="ev-route-time">Siguiente tiempo (s)<input id="ev-route-time" type="number" min="0.01" max="600" step="0.01" value="1"></label>
                     </div>
+                    <label id="ev-route-angle-field" for="ev-route-angle" hidden>Orientación del siguiente punto (°)
+                        <input id="ev-route-angle" type="number" min="-360" max="360" step="0.1" value="0" disabled>
+                    </label>
                     <button id="ev-route-add" type="button" aria-pressed="false">Marcar recorrido</button>
                     <p id="ev-route-instruction" class="ev-model-note">La posición del vehículo en el plano es el inicio. Marca las posiciones siguientes. El tiempo avanza 1 s por punto como referencia; corrígelo con tus registros.</p>
                     <button id="ev-route-play" type="button" disabled>Reproducir todos</button>
@@ -147,15 +174,12 @@
                         <p class="ev-model-note">Columnas: tiempo_s, x_m, y_m, orientacion_grados. La primera fila de datos debe tener tiempo 0; utiliza coordenadas del plano y tiempos documentados.</p>
                     </details>
                     <details class="ev-route-details">
-                        <summary>Velocidad y orientación</summary>
+                        <summary>Velocidad documentada</summary>
                         <label for="ev-observed-speed">Velocidad documentada (km/h)</label>
                         <input id="ev-observed-speed" type="number" min="0" max="300" step="0.1" placeholder="Sin dato">
                         <label for="ev-speed-source">Fuente de la velocidad</label>
                         <input id="ev-speed-source" type="text" maxlength="200" placeholder="Video, registro, declaración…">
                         <p class="ev-model-note">Dato de registro independiente de la reproducción.</p>
-                        <label class="ev-auto-join"><input id="ev-route-auto-angle" type="checkbox" checked> Girar la imagen según el tramo</label>
-                        <label for="ev-route-angle">Orientación manual (°)</label>
-                        <input id="ev-route-angle" type="number" min="-360" max="360" step="1" value="0" disabled>
                     </details>
                 </section>
             </section>

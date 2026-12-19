@@ -1,0 +1,193 @@
+import fs from 'node:fs';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+const projectFile=path=>new URL('../../'+path,import.meta.url);
+const read=path=>fs.readFileSync(projectFile(path),'utf8');
+const moduleFrom=path=>import('data:text/javascript;base64,'+Buffer.from(read(path)).toString('base64'));
+const catalog=await moduleFrom('resources/js/editor-vial/asset-catalog.js');
+const trajectory=await moduleFrom('resources/js/editor-vial/trajectory.js');
+const source=read('resources/js/editor-vial/index.js');
+const blade=read('resources/views/admin/settings/editor_vial/index.blade.php');
+class El{
+ constructor(){this.children=[];this.dataset={};this.style={};this.value='';this.hidden=false;this.checked=false;this.disabled=false;this.events={};this.classes=new Set();this.classList={toggle:(n,b)=>b?this.classes.add(n):this.classes.delete(n),add:n=>this.classes.add(n),remove:n=>this.classes.delete(n)};}
+ appendChild(e){this.children.push(e);e.parentNode=this;return e}
+ append(...a){a.forEach(e=>this.appendChild(e))}
+ replaceChildren(...a){this.children=[];this.append(...a)}
+ add(e){this.appendChild(e)}
+ addEventListener(n,f){this.events[n]=f}
+ setAttribute(n,v){this[n]=v}
+ setPointerCapture(){}
+ querySelectorAll(){return []}
+ querySelector(){return new El()}
+ getBoundingClientRect(){return {left:0,top:0}}
+ before(e){e.parentNode=this.parentNode}
+ replaceWith(e){e.parentNode=this.parentNode}
+ focus(){}
+ click(){return this.onclick?.()}
+}
+const ids=Object.fromEntries([...blade.matchAll(/id="([^"]+)"/g)].map(m=>[m[1],new El()]));
+const root=ids['editor-vial'];root.dataset.user='123';
+const tools=[...blade.matchAll(/data-tool="([^"]+)"/g)].map(m=>Object.assign(new El(),{dataset:{tool:m[1]}}));
+const tabs=[...blade.matchAll(/data-inspector="([^"]+)"/g)].map(m=>Object.assign(new El(),{dataset:{inspector:m[1]}}));
+root.querySelectorAll=s=>s==='[data-tool]'?tools:s==='[data-inspector]'?tabs:[];
+const body=new El();body.appendChild(root);
+const doc={getElementById:id=>ids[id],createElement:()=>new El(),body,addEventListener(){},activeElement:null};
+const storage=new Map();const localStorage={getItem:k=>storage.get(k)||null,setItem:(k,v)=>storage.set(k,v)};
+const vec=()=>({set(){}});
+class Container{constructor(){this.children=[];this.position=vec();this.scale=vec()}addChild(...x){this.children.push(...x)}removeChildren(){return this.children.splice(0)}}
+class Graphics{clear(){return this}poly(){return this}fill(){return this}moveTo(){return this}lineTo(){return this}stroke(){return this}circle(){return this}}
+class Text{constructor(){this.anchor=vec();this.scale=vec();this.position=vec()}destroy(){}}
+let canvas,tick;
+class Application{constructor(){this.screen={width:1000,height:650};this.canvas=canvas=new El();this.stage=new Container();this.ticker={add:f=>tick=f}}async init(){}resize(){}}
+class Option{constructor(name,value){this.textContent=name;this.value=value}}
+const input=(name,value,checked=false)=>{ids[name].value=value;ids[name].checked=checked};
+input('ev-align-vehicle','',true);input('ev-vehicle-category','');input('ev-vehicle-search','');input('ev-route-time','1');input('ev-route-angle','0');
+const context={...catalog,...trajectory,drawThumbnail(){},document:doc,window:{addEventListener(){},devicePixelRatio:1},localStorage,Application,Container,Graphics,Text,Option,Math,Matter:{},requestAnimationFrame:f=>f(),console,confirm:()=>true,globalThis:{crypto:{randomUUID:()=>Math.random().toString(36).slice(2)}}};
+const code=source.slice(source.indexOf('const $ ='),source.lastIndexOf('boot().catch'))+'boot()';
+await vm.runInNewContext(code,context);
+const clickPoint=(x,y)=>{canvas.events.pointerdown({clientX:x,clientY:y,button:0,pointerId:1});canvas.events.pointerup({})};
+tools.find(x=>x.dataset.tool==='car').click();clickPoint(400,300);
+assert.equal(ids['ev-inspector-route'].hidden,false);
+assert.equal(ids['ev-route-panel'].hidden,false);
+assert.equal(ids['ev-route-progress'].textContent,'Posición inicial lista');
+ids['ev-route-add'].click();assert.equal(ids['ev-route-add'].textContent,'Terminar recorrido');
+clickPoint(450,320);clickPoint(470,340);
+assert.equal(ids['ev-route-progress'].textContent,'2 posiciones añadidas');
+ids['ev-route-add'].click();assert.equal(ids['ev-route-add'].textContent,'Marcar recorrido');
+ids['ev-route-play'].click();tick({deltaMS:50});
+assert.equal(ids['ev-route-play'].textContent,'Pausar recorrido');
+ids['ev-reset'].click();
+ids['ev-save'].click();
+const saved=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(saved.elements.length,1);
+assert.equal(saved.elements[0].route.length,2);
+assert.equal(saved.elements[0].route[0].time,1);
+assert.equal(saved.elements[0].route[1].time,2);
+await ids['ev-fullscreen'].click();assert.equal(root.classList?root.classes.has('ev-fullscreen'):false,true);
+await ids['ev-fullscreen'].click();assert.equal(root.classes.has('ev-fullscreen'),false);
+assert.equal(ids['ev-route-legend'].children.length,1);
+tools.find(x=>x.dataset.tool==='car').click();clickPoint(470,340);
+assert.equal(ids['ev-route-legend'].children.length,2);
+ids['ev-route-view'].value='selected';ids['ev-route-view'].onchange();
+ids['ev-route-view'].value='all';ids['ev-route-view'].onchange();
+ids['ev-route-play'].click();
+for(let i=0;i<50;i++)tick({deltaMS:50});
+assert.equal(ids['ev-review-warning'].hidden,false);
+assert.equal(ids['ev-play'].textContent,'Repetir desde inicio');
+ids['ev-reset'].click();
+assert.equal(ids['ev-review-warning'].hidden,true);
+ids['ev-contact-add'].click();clickPoint(650,400);
+ids['ev-save'].click();
+const updated=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(updated.elements.filter(e=>e.kind==='contact').length,1);
+assert.equal(updated.elements.filter(e=>e.kind==='car').length,2);
+assert.equal(updated.elements[0].route.length,2);
+assert.equal(updated.routeVisibility,'all');
+const check=vm.runInNewContext(source.slice(source.indexOf('function hasVisualOverlap'),source.indexOf('async function boot'))+'hasVisualOverlap');
+assert.equal(check([{a:{x:0,y:0},angle:0,l:2,w:2},{a:{x:3,y:0},angle:0,l:2,w:2}]),false);
+assert.equal(check([{a:{x:0,y:0},angle:0,l:2,w:2},{a:{x:2,y:0},angle:0,l:2,w:2}]),false);
+assert.equal(check([{a:{x:0,y:0},angle:0,l:2,w:2},{a:{x:0,y:0},angle:45,l:2,w:2}]),true);
+console.log('Verified route marking, playback, stop on visual overlap, reset, route colors, visibility, contact marker persistence, and full-screen fallback with DOM/render stubs.');
+assert.equal(ids['ev-inspector-contact'].hidden,false);
+assert.equal(ids['ev-contact-record'].hidden,false);
+assert.equal(ids['ev-contact-participants'].children.length,2);
+for(let i=0;i<2;i++){
+ const checkbox=ids['ev-contact-participants'].children[i].children[0].children[0];
+ checkbox.checked=true;checkbox.onchange();
+}
+assert.equal(ids['ev-contact-summary'].textContent,'2 vinculados · 1 con recorrido');
+ids['ev-contact-source'].value='Registro de prueba';ids['ev-contact-source'].onchange();
+ids['ev-contact-time'].value='4';ids['ev-contact-time'].onchange();
+ids['ev-contact-new'].click();clickPoint(650,400);
+ids['ev-save'].click();
+let data=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(data.elements.filter(e=>e.kind==='contact').length,1);
+let contact=data.elements.find(e=>e.kind==='contact');
+assert.equal(contact.participantIds.length,2);
+assert.equal(contact.description,'Registro de prueba');
+assert.equal(contact.contactTime,4);
+assert.equal(data.elements.find(e=>e.kind==='car').route.length,2);
+const core=source.slice(source.indexOf('const $ ='),source.indexOf('async function boot'));
+const reopened=vm.runInNewContext(core+'\nclean(raw)',{...context,raw:data});
+const record=reopened.elements.find(e=>e.kind==='contact');
+assert.equal(record.participantIds.length,2);
+assert(record.participantIds.every(id=>reopened.elements.some(e=>e.kind==='car'&&e.id===id)));
+assert(record.participantIds.every(id=>!contact.participantIds.includes(id)));
+const importFn=vm.runInNewContext(core+'\nparseRecordedPositions',{...context});
+const header='tiempo_s,x_m,y_m,orientacion_grados\n';
+assert.equal(importFn(header+'0,1,2,0\n2,3,4,10').route.length,1);
+assert.throws(()=>importFn(header+'0,1,2,0\n0,3,4,10'));
+assert.throws(()=>importFn(header+'0,1,2,0\n2,,4,10'));
+assert.throws(()=>importFn(header+'0,1,2,0\n2,3,4,999'));
+ids['ev-contact-participants'].children[0].children[2].click();
+assert.equal(ids['ev-inspector-route'].hidden,false);
+ids['ev-route-source'].value='Levantamiento de prueba';ids['ev-route-source'].onchange();
+ids['ev-save'].click();
+data=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(data.elements.find(e=>e.kind==='car').routeSource,'Levantamiento de prueba');
+ids['ev-route-file'].files=[{name:'registro.csv',size:100,text:async()=>header+'0,1,2,0\n2,3,4,10'}];
+await ids['ev-route-file'].onchange();
+ids['ev-save'].click();
+data=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(data.elements.find(e=>e.kind==='car').route.length,1);
+assert.equal(data.elements.find(e=>e.kind==='car').routeSource,'registro.csv');
+ids['ev-delete'].click();ids['ev-save'].click();
+data=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(data.elements.find(e=>e.kind==='contact').participantIds.length,1);
+ids['ev-undo'].click();ids['ev-save'].click();
+data=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(data.elements.find(e=>e.kind==='contact').participantIds.length,2);
+console.log('Verified linked contact records, duplicate prevention, evidence metadata, stable import mapping, strict position-table validation, file import, deletion cleanup, and undo.');
+const selectedVehicle=data.elements.find(e=>e.kind==='car');
+ids['ev-route-vehicle'].value=selectedVehicle.id;ids['ev-route-vehicle'].onchange();
+ids['ev-initial-angle'].value='0';ids['ev-initial-angle'].onchange();
+ids['ev-rotate-right'].click();ids['ev-save'].click();
+let rotated=JSON.parse(storage.get('sv.editor-vial.v1.123')).elements.find(e=>e.id===selectedVehicle.id);
+assert.equal(rotated.angle,90);
+assert.deepEqual(rotated.route,selectedVehicle.route);
+ids['ev-rotate-left'].click();ids['ev-rotate-flip'].click();ids['ev-save'].click();
+rotated=JSON.parse(storage.get('sv.editor-vial.v1.123')).elements.find(e=>e.id===selectedVehicle.id);
+assert.equal(rotated.angle,-180);
+ids['ev-initial-angle'].value='0';ids['ev-initial-angle'].onchange();
+const sx=500+rotated.a.x*18,sy=325+rotated.a.y*18,handleX=sx+rotated.length*9+24;
+canvas.events.pointerdown({clientX:handleX,clientY:sy,button:0,pointerId:1});
+canvas.events.pointermove({clientX:sx,clientY:sy+60,button:0,pointerId:1});
+canvas.events.pointerup({});
+ids['ev-save'].click();
+rotated=JSON.parse(storage.get('sv.editor-vial.v1.123')).elements.find(e=>e.id===selectedVehicle.id);
+assert.equal(rotated.angle,90);
+assert.deepEqual(rotated.route,selectedVehicle.route);
+ids['ev-heading-mode'].value='reverse';ids['ev-heading-mode'].onchange();ids['ev-save'].click();
+rotated=JSON.parse(storage.get('sv.editor-vial.v1.123')).elements.find(e=>e.id===selectedVehicle.id);
+assert.equal(rotated.headingMode,'reverse');
+const row=ids['ev-route-list'].children[1],form=row.children[5];
+row.children[3].click();assert.equal(form.hidden,false);
+form.children[0].children[0].value='45';form.children[1].click();ids['ev-save'].click();
+rotated=JSON.parse(storage.get('sv.editor-vial.v1.123')).elements.find(e=>e.id===selectedVehicle.id);
+assert.equal(rotated.headingMode,'recorded');assert.equal(rotated.route[0].angle,45);
+ids['ev-route-play'].click();assert.equal(ids['ev-preview-mode'].hidden,false);
+ids['ev-edit-preview'].click();assert.equal(ids['ev-preview-mode'].hidden,true);
+console.log('Verified initial angle buttons, independent drag handle, saved heading mode, per-pose angle edit, route preservation and preview exit.');
+
+{
+const {headingModeFor,positionAt,normalizeHeading}=trajectory;
+const fixture={a:{x:0,y:0},angle:0,route:[{time:1,x:4,y:0,angle:0},{time:2,x:4,y:4,angle:90}],headingMode:'track'};
+const near=(a,b)=>assert(Math.abs(normalizeHeading(a-b))<.05);
+near(positionAt(fixture,.5).angle,0);
+near(positionAt(fixture,1.5).angle,90);
+near(positionAt(fixture,1).angle,45);
+near(positionAt(fixture,1.00001).angle,45);
+near(positionAt(fixture,2).angle,90);
+near(positionAt({...fixture,headingMode:'reverse'},.5).angle,180);
+assert.deepEqual(positionAt({...fixture,headingMode:'reverse'},.5).a,positionAt(fixture,.5).a);
+near(positionAt({...fixture,headingMode:'recorded'},1.5).angle,45);
+near(positionAt({...fixture,angle:170,headingMode:'recorded',route:[{time:1,x:1,y:0,angle:-170}]},.5).angle,180);
+const stopping={...fixture,route:[{time:1,x:4,y:0,angle:0},{time:2,x:4,y:0,angle:0}]};
+near(positionAt(stopping,1.5).angle,0);
+assert.equal(headingModeFor({...fixture,headingMode:undefined}),'track');
+assert.equal(headingModeFor({...fixture,headingMode:undefined,routeSource:'measurements.csv'}),'recorded');
+assert.equal(headingModeFor({...fixture,headingMode:undefined,route:[{time:1,x:1,y:0,angle:45}]}),'recorded');
+assert.deepEqual(positionAt(fixture,1.5).a,{x:4,y:2});
+console.log('Verified straight and angled visual segments, continuous transitions, shortest angle wrap, recorded angles, reverse orientation, stationary segments, migration, and unmodified position interpolation.');
+
+}

@@ -97,6 +97,8 @@
                 <div class="ev-playback-actions">
                     <button id="ev-play" type="button" disabled>Reproducir todos</button>
                     <button id="ev-reset" type="button">Volver a editar</button>
+                    <select id="ev-rate" aria-label="Ritmo de reproducción" style="width:auto"><option value="1">Tiempo real</option><option value="0.5">Cámara lenta ×½</option><option value="0.25">Cámara lenta ×¼</option></select>
+                    <button type="button" id="ev-response" hidden>Simular después del contacto</button>
                     <details class="ev-demo"><summary>Más opciones</summary><button id="ev-physics" type="button">Demostración física</button></details>
                 </div>
                 <div class="ev-timeline-row">
@@ -104,14 +106,17 @@
                     <input id="ev-timeline" type="range" min="0" max="1" step="0.01" value="0" disabled>
                     <span id="ev-time">0.0 s</span>
                 </div>
-                <div id="ev-review-warning" role="alert" hidden><strong>Reproducción detenida</strong><span>Los contornos aproximados se superponen. Revisa las posiciones y los tiempos documentados; no se calcula una respuesta física.</span></div>
+                <div id="ev-review-warning" role="alert" hidden><strong>Reproducción detenida</strong><span>Primer contacto aproximado. Puedes revisar el instante o continuar con una respuesta física ilustrativa.</span></div>
                 <p id="ev-playback-guide" role="status" hidden></p>
-                <small>Revisión visual de posiciones registradas. No calcula impactos.</small>
+                <small>Simulación ilustrativa · Las rutas propuestas no son evidencia.</small>
             </div>
         </main>
 
         <aside class="ev-panel ev-right">
-            <h2>Panel de trabajo</h2>
+            <h2>Simulación 2D</h2>
+            <button type="button" id="ev-demo-cointzio" style="width:100%;margin-bottom:8px">Probar ejemplo de Cointzio</button>
+            <button type="button" id="ev-aim" style="background:#096253;color:white;font-weight:700;width:100%;min-height:48px">Marcar encuentro de dos vehículos</button>
+            <div id="ev-plan-summary" role="status" style="padding:8px 0;line-height:1.45"></div>
             <div class="ev-inspector-tabs" role="group" aria-label="Panel de trabajo">
                 <button type="button" data-inspector="route" class="active" aria-pressed="true">Recorrido</button>
                 <button type="button" data-inspector="contact" aria-pressed="false">Contacto</button>
@@ -135,6 +140,18 @@
                 </details>
                 <p id="ev-route-empty" class="ev-model-note">Coloca un vehículo o selecciónalo en el plano para marcar su recorrido.</p>
                 <section id="ev-route-panel" hidden>
+                    <section style="border:1px solid #479dbb;border-radius:8px;padding:12px;margin:8px 0">
+                        <label for="ev-drive-speed">Velocidad de simulación (km/h)</label>
+                        <input type="number" id="ev-drive-speed" placeholder="Usar tiempos registrados" min="0" max="300" step="0.1" style="font-size:22px;font-weight:bold">
+                        <div style="display:flex;gap:6px;margin:6px 0">
+                            <button type="button" id="ev-slower">−5</button>
+                            <button type="button" id="ev-park">Detener</button>
+                            <button type="button" id="ev-faster">+5</button>
+                        </div>
+                        <label><input type="checkbox" id="ev-round"> Suavizar curvas</label>
+                        <p id="ev-drive-info" class="ev-model-note"></p>
+                        <button type="button" id="ev-recorded">Usar tiempos registrados</button>
+                    </section>
                     <div class="ev-route-progress" id="ev-route-progress" role="status"></div>
                     <button id="ev-route-fit" type="button">Ver recorrido completo</button>
                     <div class="ev-rotation">
@@ -165,7 +182,7 @@
                     <p id="ev-route-instruction" class="ev-model-note">La posición del vehículo en el plano es el inicio. Marca las posiciones siguientes. El tiempo avanza 1 s por punto como referencia; corrígelo con tus registros.</p>
                     <button id="ev-route-play" type="button" disabled>Reproducir todos</button>
                     <details class="ev-route-details">
-                        <summary>Posiciones registradas</summary>
+                        <summary>Puntos del recorrido</summary>
                         <div id="ev-route-list"></div>
                         <button id="ev-route-clear" type="button" disabled>Borrar recorrido</button>
                     </details>
@@ -191,6 +208,8 @@
                 <button id="ev-contact-new" type="button">+ Ubicar contacto documentado</button>
                 <p id="ev-contact-empty" class="ev-model-note">Marca el lugar del contacto según tu evidencia y vincula los vehículos identificados.</p>
                 <section id="ev-contact-record" hidden>
+                    <button type="button" id="ev-auto">Generar dos rutas rectas</button>
+                    <p class="ev-model-note">La propuesta sincroniza la llegada de los centros a la marca. Los contornos pueden tocarse antes. No sigue carriles ni sustituye las posiciones registradas.</p>
                     <div class="ev-evidence-summary">
                         <strong id="ev-contact-summary" role="status"></strong>
                         <p id="ev-contact-missing"></p>
@@ -206,7 +225,7 @@
                         <button id="ev-contact-remove" type="button">Eliminar marca</button>
                     </div>
                     <h3>Participantes identificados</h3>
-                    <p class="ev-model-note">Marca los vehículos que correspondan y abre sus recorridos. El registro no altera las posiciones ni predice el impacto.</p>
+                    <p class="ev-model-note">Marca los vehículos que correspondan y abre sus recorridos. Las posiciones originales se conservan.</p>
                     <div id="ev-contact-participants"></div>
                 </section>
             </section>

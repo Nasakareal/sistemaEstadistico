@@ -20,7 +20,8 @@
         <div class="ev-actions">
             <button id="ev-new" type="button"><i class="fas fa-file"></i> Nuevo</button>
             <button id="ev-save" type="button"><i class="fas fa-save"></i> Guardar borrador</button>
-            <button id="ev-export" type="button"><i class="fas fa-download"></i> Exportar</button>
+            <button id="ev-export" type="button" title="Exportar proyecto editable"><i class="fas fa-download"></i> Exportar</button>
+            <button id="ev-report" type="button" title="Exportar informe imprimible"><i class="fas fa-file-alt"></i> Informe</button>
             <button id="ev-import" type="button"><i class="fas fa-folder-open"></i> Importar</button>
             <input id="ev-file" type="file" accept=".json,application/json" hidden>
             <button id="ev-fullscreen" type="button" aria-pressed="false"><i class="fas fa-expand"></i> Pantalla completa</button>
@@ -79,7 +80,8 @@
             <div class="ev-canvasbar">
                 <span id="ev-help">Selecciona un elemento o dibuja una calle.</span>
                 <label class="ev-label-control">Etiquetas <select id="ev-label-mode"><option value="participants">Vehículos</option><option value="selected">Solo selección</option><option value="all">Todas</option></select></label>
-                <button id="ev-undo" type="button" title="Deshacer"><i class="fas fa-undo"></i></button>
+                <button id="ev-undo" type="button" title="Deshacer" aria-label="Deshacer"><i class="fas fa-undo"></i></button>
+                <button id="ev-redo" type="button" title="Rehacer" aria-label="Rehacer"><i class="fas fa-redo"></i></button>
                 <button id="ev-delete" type="button" title="Eliminar selección"><i class="fas fa-trash"></i></button>
                 <button id="ev-zoom-out" type="button" title="Alejar">−</button>
                 <span id="ev-zoom">100%</span>
@@ -88,8 +90,8 @@
             </div>
             <div id="ev-stage" aria-label="Lienzo del editor vial"></div>
             <div class="ev-footer">
-                <span id="ev-coordinate">X: 0.0 m · Y: 0.0 m</span>
-                <span>Cuadrícula: 5 m</span>
+                <span id="ev-coordinate" title="Coordenadas locales del plano, no GPS">X: 0.0 m · Y: 0.0 m</span>
+                <span id="ev-grid-size">Cuadrícula: 5 m</span>
             </div>
             <div class="ev-playback">
                 <div class="ev-playback-actions">
@@ -212,6 +214,13 @@
                 <div id="ev-properties"></div>
             </section>
             <section id="ev-inspector-scene" hidden>
+                <h3>Orientación del plano</h3>
+                <label for="ev-north-angle">Norte (° desde arriba, opcional)</label>
+                <input id="ev-north-angle" type="number" min="-360" max="360" step="1" placeholder="Sin determinar">
+                <p class="ev-model-note">0° indica norte hacia arriba. Introduce la referencia conocida; no modifica la geometría.</p>
+                <h3>Revisión de información</h3>
+                <div id="ev-scene-review"></div>
+                <h3>Elementos del proyecto</h3>
                 <div class="ev-folder-controls">
                     <button id="ev-folder-collapse" type="button">Cerrar carpetas</button>
                     <button id="ev-folder-expand" type="button">Abrir carpetas</button>

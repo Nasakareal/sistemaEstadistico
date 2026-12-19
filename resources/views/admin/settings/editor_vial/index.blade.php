@@ -23,6 +23,7 @@
             <button id="ev-export" type="button"><i class="fas fa-download"></i> Exportar</button>
             <button id="ev-import" type="button"><i class="fas fa-folder-open"></i> Importar</button>
             <input id="ev-file" type="file" accept=".json,application/json" hidden>
+            <button id="ev-fullscreen" type="button" aria-pressed="false"><i class="fas fa-expand"></i> Pantalla completa</button>
         </div>
         <span id="ev-status" role="status">Iniciando editor…</span>
         <span id="ev-reference-note" hidden></span>
@@ -33,6 +34,10 @@
             <h2>Herramientas</h2>
             <button class="ev-tool active" type="button" data-tool="select"><i class="fas fa-mouse-pointer"></i> Seleccionar</button>
             <button class="ev-tool" type="button" data-tool="pan"><i class="fas fa-hand-paper"></i> Mover vista</button>
+            <h3>Participantes</h3>
+            <label class="ev-auto-join"><input id="ev-align-vehicle" type="checkbox" checked> Orientar a la vía</label>
+            <button class="ev-tool" type="button" data-tool="car"><i class="fas fa-car"></i> Añadir automóvil</button>
+            <button class="ev-tool" type="button" data-tool="truck"><i class="fas fa-truck-pickup"></i> Añadir camioneta</button>
             <h3>Infraestructura</h3>
             <button class="ev-tool" type="button" data-tool="road"><i class="fas fa-road"></i> Dibujar calle</button>
             <label class="ev-auto-join"><input id="ev-auto-join" type="checkbox" checked> Unión automática</label>
@@ -43,10 +48,6 @@
             <h3>Entorno construido</h3>
             <select id="ev-building-type" aria-label="Tipo de edificación"></select>
             <button id="ev-place-building" type="button"><i class="fas fa-house"></i> Colocar edificación</button>
-            <h3>Participantes</h3>
-            <label class="ev-auto-join"><input id="ev-align-vehicle" type="checkbox" checked> Orientar a la vía</label>
-            <button class="ev-tool" type="button" data-tool="car"><i class="fas fa-car"></i> Sedán rápido</button>
-            <button class="ev-tool" type="button" data-tool="truck"><i class="fas fa-truck-pickup"></i> Pickup rápida</button>
             <h3>Catálogo de vehículos <small id="ev-vehicle-count"></small></h3>
             <select id="ev-vehicle-category" aria-label="Categoría de vehículo"><option value="">Todas las categorías</option></select>
             <input id="ev-vehicle-search" type="search" placeholder="Buscar modelo" aria-label="Buscar vehículo">
@@ -92,9 +93,9 @@
             </div>
             <div class="ev-playback">
                 <div class="ev-playback-actions">
-                    <button id="ev-play" type="button" disabled>Reproducir recorrido</button>
+                    <button id="ev-play" type="button" disabled>Reproducir todos</button>
                     <button id="ev-reset" type="button">Volver a editar</button>
-                    <button id="ev-physics" type="button">Demostración física</button>
+                    <details class="ev-demo"><summary>Más opciones</summary><button id="ev-physics" type="button">Demostración física</button></details>
                 </div>
                 <div class="ev-timeline-row">
                     <label for="ev-timeline">Tiempo</label>
@@ -106,33 +107,52 @@
         </main>
 
         <aside class="ev-panel ev-right">
-            <h2>Propiedades</h2>
-            <p id="ev-selection">Sin selección</p>
-            <section id="ev-route-panel" hidden>
-                <h3>Recorrido y velocidad</h3>
-                <label for="ev-observed-speed">Velocidad documentada (km/h)</label>
-                <input id="ev-observed-speed" type="number" min="0" max="300" step="0.1" placeholder="Sin dato">
-                <label for="ev-speed-source">Fuente de la velocidad</label>
-                <input id="ev-speed-source" type="text" maxlength="200" placeholder="Video, registro, declaración…">
-                <p class="ev-model-note">La velocidad se registra como dato; no modifica el recorrido.</p>
-                <div class="ev-route-form">
-                    <label>Tiempo (s)<input id="ev-route-time" type="number" min="0.01" max="600" step="0.1" value="1"></label>
-                    <label>Orientación (°)<input id="ev-route-angle" type="number" min="-360" max="360" step="1" value="0"></label>
-                </div>
-                <button id="ev-route-add" type="button">+ Marcar siguiente posición</button>
-                <p class="ev-model-note">Escribe el tiempo y pulsa el botón. Después marca la posición en el plano.</p>
-                <div id="ev-route-list"></div>
-            </section>
-            <details class="ev-properties-box" open>
-                <summary>Datos del elemento</summary>
-                <div id="ev-properties"></div>
-            </details>
-            <h3>Elementos de la escena</h3>
-            <div class="ev-folder-controls">
-                <button id="ev-folder-collapse" type="button">Cerrar carpetas</button>
-                <button id="ev-folder-expand" type="button">Abrir carpetas</button>
+            <h2>Panel de trabajo</h2>
+            <div class="ev-inspector-tabs" role="group" aria-label="Panel de trabajo">
+                <button type="button" data-inspector="route" class="active" aria-pressed="true">Recorrido</button>
+                <button type="button" data-inspector="properties" aria-pressed="false">Datos</button>
+                <button type="button" data-inspector="scene" aria-pressed="false">Escena</button>
             </div>
-            <div id="ev-objects"></div>
+            <p id="ev-selection">Sin selección</p>
+            <section id="ev-inspector-route">
+                <label for="ev-route-vehicle">Vehículo</label>
+                <select id="ev-route-vehicle"><option value="">Selecciona un vehículo</option></select>
+                <p id="ev-route-empty" class="ev-model-note">Coloca un vehículo o selecciónalo en el plano para marcar su recorrido.</p>
+                <section id="ev-route-panel" hidden>
+                    <div class="ev-route-progress" id="ev-route-progress" role="status"></div>
+                    <div class="ev-route-form">
+                        <label for="ev-route-time">Siguiente tiempo (s)<input id="ev-route-time" type="number" min="0.01" max="600" step="0.01" value="1"></label>
+                    </div>
+                    <button id="ev-route-add" type="button" aria-pressed="false">Marcar recorrido</button>
+                    <p id="ev-route-instruction" class="ev-model-note">La posición del vehículo en el plano es el inicio. Marca las posiciones siguientes. El tiempo avanza 1 s por punto como referencia; corrígelo con tus registros.</p>
+                    <button id="ev-route-play" type="button" disabled>Reproducir todos</button>
+                    <details class="ev-route-details">
+                        <summary>Posiciones registradas</summary>
+                        <div id="ev-route-list"></div>
+                    </details>
+                    <details class="ev-route-details">
+                        <summary>Velocidad y orientación</summary>
+                        <label for="ev-observed-speed">Velocidad documentada (km/h)</label>
+                        <input id="ev-observed-speed" type="number" min="0" max="300" step="0.1" placeholder="Sin dato">
+                        <label for="ev-speed-source">Fuente de la velocidad</label>
+                        <input id="ev-speed-source" type="text" maxlength="200" placeholder="Video, registro, declaración…">
+                        <p class="ev-model-note">Dato de registro independiente de la reproducción.</p>
+                        <label class="ev-auto-join"><input id="ev-route-auto-angle" type="checkbox" checked> Girar la imagen según el tramo</label>
+                        <label for="ev-route-angle">Orientación manual (°)</label>
+                        <input id="ev-route-angle" type="number" min="-360" max="360" step="1" value="0" disabled>
+                    </details>
+                </section>
+            </section>
+            <section id="ev-inspector-properties" hidden>
+                <div id="ev-properties"></div>
+            </section>
+            <section id="ev-inspector-scene" hidden>
+                <div class="ev-folder-controls">
+                    <button id="ev-folder-collapse" type="button">Cerrar carpetas</button>
+                    <button id="ev-folder-expand" type="button">Abrir carpetas</button>
+                </div>
+                <div id="ev-objects"></div>
+            </section>
         </aside>
     </div>
 </div>

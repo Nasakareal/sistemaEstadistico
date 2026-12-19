@@ -201,7 +201,7 @@ async function boot(){
     world.addChild(grid,roads,markings,objects,labels,overlay);
     app.stage.addChild(world);
     let scene=blank(),templates=[],selected=null,tool='select',pending=null,hover=null,drag=null,history=[],lastSize={w:0,h:0},simulation=null,playing=false,elapsed=0,accumulator=0,dirty=false;
-    let chosenVehicle='sedanCompact',chosenBuilding='house',routeDisplayId=null;
+    let chosenVehicle='sedanCompact',chosenBuilding='house',routeDisplayId=null,routeEditOnce=false,inspectorSelection=null,fullscreenFallback=false,fullscreenAnchor=null;
     const folderState=new Map();
     const camera={x:0,y:0,zoom:1},scale=()=>18*camera.zoom;
     const status=message=>{$('ev-status').textContent=message;};
@@ -210,6 +210,37 @@ async function boot(){
     templates=readStorage(storageKey+'.templates',[]);
     if(!Array.isArray(templates))templates=[];
     const selectedElement=()=>scene.elements.find(e=>e.id===selected);
+    function setInspector(name){
+        for(const btn of root.querySelectorAll('[data-inspector]')){
+            const active=btn.dataset.inspector===name;
+            btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));
+            $('ev-inspector-'+btn.dataset.inspector).hidden=!active;
+        }
+        root.querySelector('.ev-right').scrollTop=0;
+    }
+    for(const btn of root.querySelectorAll('[data-inspector]'))btn.onclick=()=>setInspector(btn.dataset.inspector);
+    function fullscreenState(active){
+        root.classList.toggle('ev-fullscreen',active);document.body.classList.toggle('ev-editor-fullscreen',active);
+        const button=$('ev-fullscreen');button.setAttribute('aria-pressed',String(active));
+        button.innerHTML=active?'<i class="fas fa-compress"></i> Salir de pantalla completa':'<i class="fas fa-expand"></i> Pantalla completa';
+        requestAnimationFrame(()=>{app.resize?.();draw();});
+    }
+    function exitFallback(){
+        if(!fullscreenFallback)return;
+        fullscreenFallback=false;
+        if(fullscreenAnchor?.parentNode){fullscreenAnchor.replaceWith(root);fullscreenAnchor=null;}
+        fullscreenState(false);$('ev-fullscreen').focus();
+    }
+    $('ev-fullscreen').onclick=async()=>{
+        if(fullscreenFallback){exitFallback();return;}
+        if(document.fullscreenElement===root){await document.exitFullscreen();return;}
+        if(root.requestFullscreen){
+            try{await root.requestFullscreen();fullscreenState(true);return;}catch{}
+        }
+        fullscreenAnchor=document.createElement('span');fullscreenAnchor.hidden=true;root.before(fullscreenAnchor);
+        document.body.appendChild(root);fullscreenFallback=true;fullscreenState(true);
+    };
+    document.addEventListener('fullscreenchange',()=>{if(!fullscreenFallback)fullscreenState(document.fullscreenElement===root);});
     const sceneRoads=()=>scene.elements.filter(e=>e.kind==='road');
     const canLabel=e=>scene.labelMode==='all'||e.id===selected||(scene.labelMode==='participants'&&vehicleKinds.has(e.kind));
     const categoryOf=e=>vehicleKinds.has(e.kind)?'Vehículos':e.kind==='building'?'Edificaciones':e.kind==='road'?'Vías':e.kind==='median'||e.kind==='junction'?'Camellones y uniones':e.kind==='measure'||e.kind==='note'?'Mediciones y observaciones':'Señalización';
@@ -380,10 +411,10 @@ async function boot(){
             }
         }
         const current=selectedElement();
-        if(current&&vehicleKinds.has(current.kind)&&current.route?.length){
+        if(!simulation&&current&&vehicleKinds.has(current.kind)&&current.route?.length){
             const points=routePoints(current);
             for(let i=1;i<points.length;i++)line(overlay,points[i-1],points[i],0x38bdf8,.15,.9);
-            for(const p of points){overlay.circle(p.x,p.y,.26).fill(0x38bdf8);if(!playing)label(p.time.toFixed(1)+' s',{x:p.x,y:p.y-.65},0x7dd3fc);}
+            for(const p of points){overlay.circle(p.x,p.y,Math.max(.25,4/scale())).fill(0x38bdf8);if(tool==='route'||p===points.at(-1))label(p.time.toFixed(1)+' s',{x:p.x,y:p.y-13/scale()},0x7dd3fc);}
         }
         if(current&&!simulation){
             if(current.kind==='road'||current.kind==='median'||current.kind==='junction'){
@@ -463,10 +494,25 @@ async function boot(){
         }
         if(!groups.size){const p=document.createElement('p');p.className='ev-model-note';p.textContent='Agrega o inserta elementos para comenzar.';list.appendChild(p);}
     }
+    function updateRouteControls(){
+        const active=tool==='route'&&!simulation,button=$('ev-route-add');
+        button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
+        button.textContent=active?'Terminar recorrido':'Marcar recorrido';
+        $('ev-route-instruction').textContent=active?'Haz clic en las posiciones observadas, una tras otra. Cuando termines, pulsa Terminar recorrido.':'La posición del vehículo en el plano es el inicio. Marca las posiciones siguientes. El tiempo avanza 1 s por punto como referencia; corrígelo con tus registros.';
+        $('ev-route-angle').disabled=Boolean(simulation)||$('ev-route-auto-angle').checked;
+    }
     function renderRoutePanel(current){
-        const panel=$('ev-route-panel'),list=$('ev-route-list');
+        const panel=$('ev-route-panel'),list=$('ev-route-list'),picker=$('ev-route-vehicle');
+        picker.replaceChildren(new Option('Selecciona un vehículo',''));
+        const vehicles=scene.elements.filter(e=>vehicleKinds.has(e.kind));
+        for(const e of vehicles)picker.add(new Option(e.name,e.id));
+        picker.disabled=Boolean(simulation)||!vehicles.length;
         panel.hidden=!current||!vehicleKinds.has(current.kind);
+        $('ev-route-empty').hidden=!panel.hidden;
+        picker.value=panel.hidden?'':current.id;
         if(panel.hidden){routeDisplayId=null;return;}
+        const count=normalizeRoute(current.route).length;
+        $('ev-route-progress').textContent=count?count+' '+(count===1?'posición añadida':'posiciones añadidas'):'Posición inicial lista';
         $('ev-observed-speed').value=current.observedSpeed??'';
         $('ev-speed-source').value=current.speedSource||'';
         if(routeDisplayId!==current.id){
@@ -475,13 +521,14 @@ async function boot(){
             $('ev-route-angle').value=Math.round(current.angle||0);
         }
         for(const input of panel.querySelectorAll('input,button'))input.disabled=Boolean(simulation);
+        updateRouteControls();
         list.replaceChildren();
         const start=document.createElement('div');start.className='ev-route-start';start.textContent='0.0 s · Posición inicial';list.appendChild(start);
         for(const p of normalizeRoute(current.route)){
             const row=document.createElement('div');row.className='ev-route-row';
             const caption=document.createElement('span');caption.textContent=p.time.toFixed(2)+' s';
             const edit=document.createElement('button');edit.type='button';edit.textContent='Ajustar';edit.disabled=Boolean(simulation);
-            edit.onclick=()=>{$('ev-route-time').value=p.time;$('ev-route-angle').value=p.angle;setTool('route');};
+            edit.onclick=()=>{$('ev-route-time').value=p.time;$('ev-route-angle').value=p.angle;$('ev-route-auto-angle').checked=false;setTool('route');routeEditOnce=true;updateRouteControls();};
             const remove=document.createElement('button');remove.type='button';remove.textContent='Quitar';remove.disabled=Boolean(simulation);
             remove.onclick=()=>{before();current.route=normalizeRoute(current.route).filter(x=>x.time!==p.time);changed();refresh();};
             row.append(caption,edit,remove);list.appendChild(row);
@@ -495,7 +542,11 @@ async function boot(){
         $('ev-reference-note').hidden=!scene.referenceNote;
         const current=selectedElement(),props=$('ev-properties'),list=$('ev-objects');
         props.replaceChildren();
-        $('ev-selection').textContent=current?kinds[current.kind]:'Sin selección';
+        $('ev-selection').textContent=current?current.name:'Sin selección';
+        if(inspectorSelection!==selected){
+            inspectorSelection=selected;
+            if(current)setInspector(vehicleKinds.has(current.kind)?'route':'properties');
+        }
         $('ev-delete').disabled=!current||Boolean(simulation);
         $('ev-undo').disabled=!history.length||Boolean(simulation);
         if(current){
@@ -581,10 +632,10 @@ async function boot(){
     }
     const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.'};
     function setTool(value){
-        tool=value;pending=null;hover=null;
+        tool=value;pending=null;hover=null;routeEditOnce=false;
         for(const btn of root.querySelectorAll('[data-tool]'))btn.classList.toggle('active',btn.dataset.tool===value);
         for(const btn of root.querySelectorAll('[data-model]')){const active=value==='vehicle'&&btn.dataset.model===chosenVehicle;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));}
-        $('ev-help').textContent=hints[value];app.canvas.style.cursor=value==='pan'?'grab':value==='select'?'default':'crosshair';draw();
+        $('ev-help').textContent=hints[value];app.canvas.style.cursor=value==='pan'?'grab':value==='select'?'default':'crosshair';updateRouteControls();draw();
     }
     function hit(p){
         const list=[...scene.elements].reverse();
@@ -627,12 +678,22 @@ async function boot(){
         if(tool==='pan'||event.button===1||event.button===2){drag={camera:true,p,x:camera.x,y:camera.y};app.canvas.setPointerCapture(event.pointerId);return;}
         if(simulation||event.button!==0)return;
         if(tool==='route'){
-            const e=selectedElement(),time=Number($('ev-route-time').value),angle=Number($('ev-route-angle').value);
+            const e=selectedElement(),time=Number($('ev-route-time').value);let angle=Number($('ev-route-angle').value);
             if(!e||!vehicleKinds.has(e.kind)||!Number.isFinite(time)||time<=0||time>600||!Number.isFinite(angle)||angle< -360||angle>360){status('Selecciona un vehículo y escribe tiempo y orientación válidos.');return;}
-            const t=Math.round(time*100)/100,old=normalizeRoute(e.route).filter(p=>p.time!==t);
+            const t=Math.round(time*100)/100,frames=routePoints(e),old=normalizeRoute(e.route).filter(p=>p.time!==t);
             if(old.length>=MAX_ROUTE_POINTS){status('Límite de posiciones documentadas.');return;}
-            before();const q=snap(w);e.route=normalizeRoute([...old,{time:t,x:q.x,y:q.y,angle}]);$('ev-route-time').value=Math.min(600,t+1).toFixed(1);
-            setTool('select');changed();refresh();return;
+            const q=snap(w);
+            if($('ev-route-auto-angle').checked){
+                const previous=frames.filter(p=>p.time<t).at(-1)||frames[0];
+                angle=len(previous,q)>.01?Math.atan2(q.y-previous.y,q.x-previous.x)*180/Math.PI:previous.angle;
+            }
+            before();e.route=normalizeRoute([...old,{time:t,x:q.x,y:q.y,angle}]);
+            const next=Math.max(t,e.route.at(-1)?.time||0)+1;
+            $('ev-route-time').value=Math.min(600,next).toFixed(2);
+            if(routeEditOnce||next>600)setTool('select');
+            changed();refresh();
+            if(tool==='route')$('ev-help').textContent='Posición añadida. Marca otra o termina el recorrido.';
+            return;
         }
         if(tool==='road'||tool==='measure'||tool==='median'||tool==='junction'){
             const q=tool==='road'?snapConnection(snap(w),pending,null):snap(w);
@@ -692,8 +753,8 @@ async function boot(){
     $('ev-zoom-out').onclick=()=>zoom(1/1.2,centerScreen());
     $('ev-center').onclick=()=>{camera.zoom=1;center();if(scene.elements.length){const positions=scene.elements.flatMap(e=>e.b?[e.a,e.b]:[e.a]);const minX=Math.min(...positions.map(p=>p.x)),maxX=Math.max(...positions.map(p=>p.x)),minY=Math.min(...positions.map(p=>p.y)),maxY=Math.max(...positions.map(p=>p.y));const s=screenSize();camera.zoom=Math.max(.2,Math.min(2,(s.w-70)/(18*Math.max(6,maxX-minX)),(s.h-70)/(18*Math.max(6,maxY-minY))));camera.x=s.w/2-(minX+maxX)/2*scale();camera.y=s.h/2-(minY+maxY)/2*scale();}draw();};
     for(const btn of root.querySelectorAll('[data-tool]'))btn.onclick=()=>{if(!simulation||btn.dataset.tool==='pan')setTool(btn.dataset.tool);};
-    $('ev-delete').onclick=()=>{if(simulation||!selectedElement())return;before();scene.elements=scene.elements.filter(e=>e.id!==selected);selected=null;changed();refresh();};
-    $('ev-undo').onclick=()=>{if(simulation||!history.length)return;scene=history.pop();selected=null;changed();refresh();};
+    $('ev-delete').onclick=()=>{if(simulation||!selectedElement())return;before();scene.elements=scene.elements.filter(e=>e.id!==selected);selected=null;setTool('select');changed();refresh();};
+    $('ev-undo').onclick=()=>{if(simulation||!history.length)return;scene=history.pop();selected=null;setTool('select');changed();refresh();};
     $('ev-name').addEventListener('change',()=>{scene.name=$('ev-name').value.trim()||'Proyecto sin título';changed();});
     $('ev-auto-join').onchange=()=>{if(simulation){$('ev-auto-join').checked=scene.autoJoin;return;}before();scene.autoJoin=$('ev-auto-join').checked;changed();refresh();};
     $('ev-label-mode').onchange=()=>{before();scene.labelMode=$('ev-label-mode').value;changed();draw();};
@@ -702,7 +763,18 @@ async function boot(){
         const value=$('ev-observed-speed').value;before();e.observedSpeed=value===''?null:observedSpeed(Number(value));changed();renderRoutePanel(e);
     };
     $('ev-speed-source').onchange=()=>{const e=selectedElement();if(simulation||!e||!vehicleKinds.has(e.kind))return;before();e.speedSource=$('ev-speed-source').value.slice(0,200);changed();};
-    $('ev-route-add').onclick=()=>{const e=selectedElement();if(!simulation&&e&&vehicleKinds.has(e.kind)){setTool('route');$('ev-help').textContent='Marca la posición documentada al tiempo indicado.';}};
+    $('ev-route-vehicle').onchange=()=>{
+        if(simulation)return;
+        selected=$('ev-route-vehicle').value||null;setTool('select');refresh();setInspector('route');
+    };
+    $('ev-route-auto-angle').onchange=updateRouteControls;
+    $('ev-route-add').onclick=()=>{
+        const e=selectedElement();
+        if(simulation||!e||!vehicleKinds.has(e.kind))return;
+        if(tool==='route'){setTool('select');return;}
+        setTool('route');setInspector('route');$('ev-help').textContent='Marca las posiciones observadas en el plano. Termina el recorrido con el botón de la derecha.';
+    };
+    $('ev-route-play').onclick=toggleRoute;
     $('ev-folder-collapse').onclick=()=>{for(const d of $('ev-objects').querySelectorAll('details'))d.open=false;};
     $('ev-folder-expand').onclick=()=>{for(const d of $('ev-objects').querySelectorAll('details'))d.open=true;};
     $('ev-save').onclick=save;
@@ -809,7 +881,9 @@ async function boot(){
         const duration=durationOf(scene.elements),routeActive=simulation?.mode==='route',physicalActive=simulation?.mode==='physics';
         $('ev-play').disabled=physicalActive||duration<=0;
         $('ev-physics').disabled=routeActive;
-        $('ev-play').textContent=routeActive?(playing?'Pausar recorrido':elapsed>=duration?'Repetir recorrido':'Continuar recorrido'):'Reproducir recorrido';
+        $('ev-play').textContent=routeActive?(playing?'Pausar recorrido':elapsed>=duration?'Repetir recorrido':'Continuar recorrido'):'Reproducir todos';
+        $('ev-route-play').textContent=$('ev-play').textContent;
+        $('ev-route-play').disabled=$('ev-play').disabled;
         $('ev-physics').textContent=physicalActive?(playing?'Pausar demostración':'Continuar demostración'):'Demostración física';
         $('ev-timeline').max=String(duration||1);
         $('ev-timeline').disabled=physicalActive||!duration;
@@ -826,7 +900,7 @@ async function boot(){
         const duration=durationOf(scene.elements);
         if(!duration){status('Selecciona un vehículo y añade una posición documentada.');return;}
         if(playing){playing=false;syncPlayback();return;}
-        if(!simulation){simulation={mode:'route',duration};elapsed=0;pending=null;drag=null;}
+        if(!simulation){setTool('select');simulation={mode:'route',duration};elapsed=0;pending=null;drag=null;}
         if(elapsed>=duration)elapsed=0;
         playing=true;status('Reproducción de observaciones · sin predicción de impactos');refresh();
     }
@@ -844,7 +918,7 @@ async function boot(){
                 if(e.moving)Matter.Body.setVelocity(body,{x:Math.cos(angle)*1.2,y:Math.sin(angle)*1.2});
                 Matter.Composite.add(engine.world,body);bodies.set(e.id,body);
             }
-            simulation={mode:'physics',engine,bodies};pending=null;drag=null;
+            setTool('select');simulation={mode:'physics',engine,bodies};pending=null;drag=null;
         }
         playing=true;status('Demostración ilustrativa · edición bloqueada');refresh();
     }
@@ -853,11 +927,12 @@ async function boot(){
     $('ev-timeline').oninput=()=>{
         const duration=durationOf(scene.elements);if(!duration||simulation?.mode==='physics')return;
         const target=Number($('ev-timeline').value);
-        if(!simulation){simulation={mode:'route',duration};pending=null;drag=null;refresh();}
+        if(!simulation){setTool('select');simulation={mode:'route',duration};pending=null;drag=null;refresh();}
         playing=false;elapsed=Math.max(0,Math.min(duration,target));syncPlayback();draw();
     };
     $('ev-reset').onclick=()=>{resetPhysics();status(dirty?'Cambios sin guardar':'Edición restablecida');};
     document.addEventListener('keydown',event=>{
+        if(event.key==='Escape'&&fullscreenFallback){exitFallback();return;}
         if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||''))return;
         if(event.key==='Escape'){if(simulation)resetPhysics();else setTool('select');}
         if(event.key==='Delete')$('ev-delete').click();

@@ -1,7 +1,7 @@
 import 'pixi.js/unsafe-eval';
 import { Application, Container, Graphics, Text } from 'pixi.js';
 import Matter from 'matter-js';
-import {MAX_ROUTE_POINTS,normalizeRoute,routePoints,positionAt,durationOf,observedSpeed} from './trajectory';
+import {MAX_ROUTE_POINTS,normalizeRoute,routePoints,positionAt,durationOf,observedSpeed,normalizeHeading,headingModeFor,headingModes} from './trajectory';
 import {VEHICLE_CATALOG,VEHICLE_GROUPS,BUILDING_TYPES,vehicleSpec,buildingSpec,validColor,vehicleArtwork,buildingArtwork,drawThumbnail} from './asset-catalog';
 
 const bundleUrl = document.currentScript?.src;
@@ -143,7 +143,7 @@ const clean = raw => {
         if(vehicleKinds.has(e.kind)){
             const spec=vehicleSpec(value.model,e.kind);
             e.model=spec.id;e.length=finite(value.length,spec.length,.5,25);e.width=finite(value.width,spec.width,.25,4);
-            e.color=validColor(value.color,spec.color);e.moving=Boolean(value.moving);e.route=normalizeRoute(value.route);e.observedSpeed=observedSpeed(value.observedSpeed);e.speedSource=String(value.speedSource||'').slice(0,200);e.routeSource=String(value.routeSource||'').slice(0,200);
+            e.color=validColor(value.color,spec.color);e.moving=Boolean(value.moving);e.route=normalizeRoute(value.route);e.observedSpeed=observedSpeed(value.observedSpeed);e.speedSource=String(value.speedSource||'').slice(0,200);e.routeSource=String(value.routeSource||'').slice(0,200);e.headingMode=headingModeFor({...e,headingMode:value.headingMode});
         }
         if(e.kind==='building'){
             e.buildingType=Object.prototype.hasOwnProperty.call(BUILDING_TYPES,value.buildingType)?value.buildingType:'house';
@@ -423,6 +423,7 @@ async function boot(){
         const d=len(e.a,e.b),nx=-(e.b.y-e.a.y)/d*width/2,ny=(e.b.x-e.a.x)/d*width/2;
         polygon(g,[{x:e.a.x+nx,y:e.a.y+ny},{x:e.b.x+nx,y:e.b.y+ny},{x:e.b.x-nx,y:e.b.y-ny},{x:e.a.x-nx,y:e.a.y-ny}],color);
     }
+    const headingHandle=e=>rotated(e,dimension(e).l/2+24/scale(),0);
     function draw(){
         world.position.set(camera.x,camera.y);world.scale.set(scale());
         for(const g of [grid,roads,markings,paths,objects,overlay])g.clear();
@@ -528,6 +529,12 @@ async function boot(){
             if(vehicleKinds.has(current.kind)||current.kind==='building'){
                 const d=dimension(current),outline=[rotated(current,-d.l/2,-d.w/2),rotated(current,d.l/2,-d.w/2),rotated(current,d.l/2,d.w/2),rotated(current,-d.l/2,d.w/2)];
                 for(let i=0;i<outline.length;i++)line(overlay,outline[i],outline[(i+1)%outline.length],0x38bdf8,.11);
+                if(vehicleKinds.has(current.kind)&&tool==='select'){
+                    const front=rotated(current,d.l/2,0),handle=headingHandle(current);
+                    line(overlay,front,handle,0x7dd3fc,2/scale());
+                    overlay.circle(handle.x,handle.y,8/scale()).fill(0x16465d).stroke({color:0x7dd3fc,width:2/scale()});
+                    label('Frente',{x:handle.x,y:handle.y-16/scale()},0x7dd3fc);
+                }
             }
         }
         if(pending&&hover&&len(pending,hover)>.1){line(overlay,pending,hover,0x7dd3fc,2/scale());label(len(pending,hover).toFixed(2)+' m',{x:(pending.x+hover.x)/2,y:(pending.y+hover.y)/2},0x7dd3fc);}
@@ -594,7 +601,9 @@ async function boot(){
         button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
         button.textContent=active?'Terminar recorrido':'Marcar recorrido';
         $('ev-route-instruction').textContent=active?'Haz clic en las posiciones observadas, una tras otra. Cuando termines, pulsa Terminar recorrido.':'La posición del vehículo en el plano es el inicio. Marca las posiciones siguientes. El tiempo avanza 1 s por punto como referencia; corrígelo con tus registros.';
-        $('ev-route-angle').disabled=Boolean(simulation)||$('ev-route-auto-angle').checked;
+        const e=selectedElement(),manual=e&&vehicleKinds.has(e.kind)&&headingModeFor(e)==='recorded';
+        $('ev-route-angle-field').hidden=!manual;
+        $('ev-route-angle').disabled=Boolean(simulation)||!manual;
     }
     function renderRoutePanel(current){
         const panel=$('ev-route-panel'),list=$('ev-route-list'),picker=$('ev-route-vehicle'),legend=$('ev-route-legend');
@@ -612,7 +621,7 @@ async function boot(){
             button.append(swatch,info);button.onclick=()=>openVehicleRoute(e.id);legend.appendChild(button);
         }
         legend.hidden=!vehicles.length;
-        picker.disabled=Boolean(simulation)||!vehicles.length;picker.hidden=vehicles.length<=6;
+        picker.disabled=Boolean(simulation)||!vehicles.length;picker.hidden=!vehicles.length;
         panel.hidden=!current||!vehicleKinds.has(current.kind);
         $('ev-route-empty').hidden=!panel.hidden;
         picker.value=panel.hidden?'':current.id;
@@ -622,12 +631,14 @@ async function boot(){
         $('ev-observed-speed').value=current.observedSpeed??'';
         $('ev-speed-source').value=current.speedSource||'';
         $('ev-route-source').value=current.routeSource||'';
+        $('ev-initial-angle').value=normalizeHeading(current.angle).toFixed(1);
+        $('ev-heading-mode').value=headingModeFor(current);
         if(routeDisplayId!==current.id){
             routeDisplayId=current.id;
             $('ev-route-time').value=Math.min(600,(current.route?.at(-1)?.time||0)+1).toFixed(1);
-            $('ev-route-angle').value=Math.round(current.angle||0);
+            $('ev-route-angle').value=normalizeHeading(current.route?.at(-1)?.angle??current.angle).toFixed(1);
         }
-        for(const input of panel.querySelectorAll('input,button'))input.disabled=Boolean(simulation);
+        for(const input of panel.querySelectorAll('input,button,select'))input.disabled=Boolean(simulation);
         updateRouteControls();
         list.replaceChildren();
         const start=document.createElement('div');start.className='ev-route-row';
@@ -635,15 +646,27 @@ async function boot(){
         const viewStart=document.createElement('button');viewStart.type='button';viewStart.textContent='Ver';viewStart.onclick=()=>focusPoint(current.a);
         start.append(startText,viewStart);list.appendChild(start);
         $('ev-route-clear').disabled=Boolean(simulation)||!count;
+        $('ev-route-fit').disabled=false;
         for(const p of normalizeRoute(current.route)){
             const row=document.createElement('div');row.className='ev-route-row';
             const caption=document.createElement('span');caption.textContent=p.time.toFixed(2)+' s';
             const view=document.createElement('button');view.type='button';view.textContent='Ver';view.onclick=()=>focusPoint(p);
             const edit=document.createElement('button');edit.type='button';edit.textContent='Ajustar';edit.disabled=Boolean(simulation);
-            edit.onclick=()=>{focusPoint(p);$('ev-route-time').value=p.time;$('ev-route-angle').value=p.angle;$('ev-route-auto-angle').checked=false;setTool('route');routeEditOnce=true;updateRouteControls();};
+            edit.onclick=()=>{focusPoint(p);$('ev-route-time').value=p.time;$('ev-route-angle').value=normalizeHeading(p.angle);setTool('route');routeEditOnce=true;updateRouteControls();};
             const remove=document.createElement('button');remove.type='button';remove.textContent='Quitar';remove.disabled=Boolean(simulation);
             remove.onclick=()=>{before();current.route=normalizeRoute(current.route).filter(x=>x.time!==p.time);routeDisplayId=null;changed();refresh();};
-            row.append(caption,view,edit,remove);list.appendChild(row);
+            const angleButton=document.createElement('button');angleButton.type='button';angleButton.textContent='Giro';angleButton.disabled=Boolean(simulation);
+            const form=document.createElement('div');form.className='ev-point-angle';form.hidden=true;
+            const angleLabel=document.createElement('label');angleLabel.textContent='Orientación registrada (°)';
+            const angleInput=document.createElement('input');angleInput.type='number';angleInput.min=-360;angleInput.max=360;angleInput.step=.1;angleInput.value=normalizeHeading(p.angle).toFixed(1);
+            const apply=document.createElement('button');apply.type='button';apply.textContent='Aplicar';
+            angleLabel.appendChild(angleInput);form.append(angleLabel,apply);
+            angleButton.onclick=()=>{form.hidden=!form.hidden;if(!form.hidden)angleInput.focus();};
+            apply.onclick=()=>{
+                const value=Number(angleInput.value);if(simulation||angleInput.value===''||!Number.isFinite(value)||Math.abs(value)>360)return;
+                before();current.route=normalizeRoute(current.route).map(x=>x.time===p.time?{...x,angle:normalizeHeading(value)}:x);current.headingMode='recorded';changed();refresh();
+            };
+            row.append(caption,view,edit,angleButton,remove,form);list.appendChild(row);
         }
     }
     function renderContactPanel(current){
@@ -764,8 +787,8 @@ async function boot(){
                 field(props,'Giro (°)','number',Math.round(roadAngle(current)*10)/10,v=>resizeRoad(current,len(current.a,current.b),finite(v,roadAngle(current),-360,360)),{min:-360,max:360,step:1});
                 field(props,'Longitud (m)','number',Math.round(len(current.a,current.b)*100)/100,v=>resizeRoad(current,finite(v,len(current.a,current.b),1,500),roadAngle(current)),{min:1,max:500,step:.5});
             }
-            if(!current.b){
-                field(props,'Orientación (°)','number',current.angle,v=>current.angle=finite(v,current.angle,-360,360),{min:-360,max:360,step:1});
+            if(!current.b&&current.kind!=='contact'){
+                field(props,'Orientación inicial (°)','number',current.angle,v=>current.angle=normalizeHeading(Number.isFinite(v)?v:current.angle),{min:-360,max:360,step:1});
             }
             if(vehicleKinds.has(current.kind)){
                 const spec=vehicleSpec(current.model,current.kind),preview=document.createElement('canvas');preview.width=180;preview.height=85;preview.className='ev-prop-preview';drawThumbnail(preview,vehicleArtwork(spec,current.color),dimension(current).l,dimension(current).w);props.appendChild(preview);
@@ -826,7 +849,7 @@ async function boot(){
         if(kind==='junction')Object.assign(e,{width:10,surface:'asphalt'});
         if(vehicleKinds.has(kind)){
             const spec=vehicleSpec(kind==='vehicle'?chosenVehicle:null,kind);
-            Object.assign(e,{model:spec.id,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>vehicleKinds.has(x.kind)).length+1),moving:false,route:[],observedSpeed:null,speedSource:'',routeSource:'',angle:$('ev-align-vehicle').checked?roadAlignedAngle(a,sceneRoads()):0});
+            Object.assign(e,{model:spec.id,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>vehicleKinds.has(x.kind)).length+1),moving:false,route:[],observedSpeed:null,speedSource:'',routeSource:'',headingMode:'track',angle:$('ev-align-vehicle').checked?roadAlignedAngle(a,sceneRoads()):0});
         }
         if(kind==='building'){
             const spec=buildingSpec(chosenBuilding);
@@ -834,7 +857,7 @@ async function boot(){
         }
         if(kind==='note')e.description='Nueva observación';
         if(kind==='contact'){e.description='';e.contactTime=null;e.participantIds=[];contactFocus=e.id;}
-        scene.elements.push(e);selected=e.id;changed();refresh();
+        scene.elements.push(e);selected=e.id;if(vehicleKinds.has(kind))setTool('select');changed();refresh();
     }
     app.canvas.addEventListener('pointerdown',event=>{
         const p=toScreen(event),w=toWorld(p);
@@ -846,9 +869,10 @@ async function boot(){
             const t=Math.round(time*100)/100,frames=routePoints(e),old=normalizeRoute(e.route).filter(p=>p.time!==t);
             if(old.length>=MAX_ROUTE_POINTS){status('Límite de posiciones documentadas.');return;}
             const q=snap(w);
-            if($('ev-route-auto-angle').checked){
+            const mode=headingModeFor(e);
+            if(mode!=='recorded'){
                 const previous=frames.filter(p=>p.time<t).at(-1)||frames[0];
-                angle=len(previous,q)>.01?Math.atan2(q.y-previous.y,q.x-previous.x)*180/Math.PI:previous.angle;
+                angle=len(previous,q)>.01?normalizeHeading(Math.atan2(q.y-previous.y,q.x-previous.x)*180/Math.PI+(mode==='reverse'?180:0)):previous.angle;
             }
             before();e.route=normalizeRoute([...old,{time:t,x:q.x,y:q.y,angle}]);
             const next=Math.max(t,e.route.at(-1)?.time||0)+1;
@@ -875,6 +899,9 @@ async function boot(){
         }
         if(tool!=='select'){create(tool,snap(w));return;}
         const active=selectedElement();
+        if(active&&vehicleKinds.has(active.kind)&&len(w,headingHandle(active))<=12/scale()){
+            before();drag={id:active.id,rotation:true,p:w,original:clone(active),moved:false};app.canvas.setPointerCapture(event.pointerId);return;
+        }
         if(active?.b){
             const endpoint=['a','b'].find(key=>len(w,active[key])<=Math.max(.65,12/scale()));
             if(endpoint){before();drag={id:active.id,endpoint,p:w,original:clone(active),moved:false};app.canvas.setPointerCapture(event.pointerId);return;}
@@ -889,6 +916,14 @@ async function boot(){
         if(drag?.camera){camera.x=drag.x+p.x-drag.p.x;camera.y=drag.y+p.y-drag.p.y;draw();return;}
         if(drag?.id){
             const e=scene.elements.find(x=>x.id===drag.id);if(!e)return;
+            if(drag.rotation){
+                if(len(w,e.a)>.05){
+                    const angle=normalizeHeading(Math.atan2(w.y-e.a.y,w.x-e.a.x)*180/Math.PI);
+                    drag.moved=drag.moved||Math.abs(normalizeHeading(angle-e.angle))>.1;
+                    e.angle=angle;$('ev-initial-angle').value=angle.toFixed(1);draw();
+                }
+                return;
+            }
             const delta={x:Math.round((w.x-drag.p.x)*4)/4,y:Math.round((w.y-drag.p.y)*4)/4};
             if(drag.endpoint){
                 const opposite=drag.endpoint==='a'?e.b:e.a,target=e.kind==='road'?snapConnection(snap(w),opposite,e.id):snap(w);
@@ -897,6 +932,9 @@ async function boot(){
                 Object.assign(e,translated(clone(drag.original),delta.x,delta.y));drag.moved=drag.moved||delta.x!==0||delta.y!==0;
             }
             draw();return;
+        }
+        if(tool==='select'&&!simulation){
+            const e=selectedElement();app.canvas.style.cursor=e&&vehicleKinds.has(e.kind)&&len(w,headingHandle(e))<=12/scale()?'grab':'default';
         }
         if(pending){hover=tool==='road'?snapConnection(snap(w),pending,null):snap(w);draw();}
     });
@@ -926,7 +964,23 @@ async function boot(){
     }
     $('ev-zoom-in').onclick=()=>zoom(1.2,centerScreen());
     $('ev-zoom-out').onclick=()=>zoom(1/1.2,centerScreen());
-    $('ev-center').onclick=()=>{camera.zoom=1;center();if(scene.elements.length){const positions=scene.elements.flatMap(e=>e.b?[e.a,e.b]:[e.a]);const minX=Math.min(...positions.map(p=>p.x)),maxX=Math.max(...positions.map(p=>p.x)),minY=Math.min(...positions.map(p=>p.y)),maxY=Math.max(...positions.map(p=>p.y));const s=screenSize();camera.zoom=Math.max(.2,Math.min(2,(s.w-70)/(18*Math.max(6,maxX-minX)),(s.h-70)/(18*Math.max(6,maxY-minY))));camera.x=s.w/2-(minX+maxX)/2*scale();camera.y=s.h/2-(minY+maxY)/2*scale();}draw();};
+    function fitElements(elements){
+        if(!elements.length){camera.zoom=1;center();draw();return;}
+        const positions=[];
+        for(const e of elements){
+            let padding=.7;
+            if(vehicleKinds.has(e.kind)||e.kind==='building'){const d=dimension(e);padding=Math.hypot(d.l,d.w)/2;}
+            else if(e.kind==='road')padding=roadWidth(e)/2+Math.max(e.shoulderLeft||0,e.shoulderRight||0,...(e.aux||[]).map(a=>a.width||0))+(e.sidewalk?1:0);
+            else if(e.kind==='median'||e.kind==='junction')padding=e.width/2;
+            const points=e.b?[e.a,e.b]:vehicleKinds.has(e.kind)?routePoints(e):[e.a];
+            for(const p of points)positions.push({x:p.x-padding,y:p.y-padding},{x:p.x+padding,y:p.y+padding});
+        }
+        const minX=Math.min(...positions.map(p=>p.x)),maxX=Math.max(...positions.map(p=>p.x)),minY=Math.min(...positions.map(p=>p.y)),maxY=Math.max(...positions.map(p=>p.y)),s=screenSize();
+        camera.zoom=Math.max(.2,Math.min(2,Math.max(30,s.w-80)/(18*Math.max(6,maxX-minX)),Math.max(30,s.h-80)/(18*Math.max(6,maxY-minY))));
+        camera.x=s.w/2-(minX+maxX)/2*scale();camera.y=s.h/2-(minY+maxY)/2*scale();draw();
+    }
+    $('ev-center').onclick=()=>fitElements(scene.elements);
+    $('ev-route-fit').onclick=()=>{const e=selectedElement();if(e&&vehicleKinds.has(e.kind))fitElements([e]);};
     for(const btn of root.querySelectorAll('[data-tool]'))btn.onclick=()=>{if(!simulation||btn.dataset.tool==='pan')setTool(btn.dataset.tool);};
     $('ev-delete').onclick=()=>{if(simulation||!selectedElement())return;removeElement(selected);};
     $('ev-undo').onclick=()=>{if(simulation||!history.length)return;scene=history.pop();selected=null;setTool('select');changed();refresh();};
@@ -942,7 +996,21 @@ async function boot(){
         if(simulation)return;
         selected=$('ev-route-vehicle').value||null;setTool('select');refresh();setInspector('route');
     };
-    $('ev-route-auto-angle').onchange=updateRouteControls;
+    function changeInitialHeading(getValue){
+        const e=selectedElement();if(simulation||!e||!vehicleKinds.has(e.kind))return;
+        const value=getValue(e.angle);if(!Number.isFinite(value))return;
+        const angle=normalizeHeading(value);if(Math.abs(normalizeHeading(angle-e.angle))<.001){$('ev-initial-angle').value=angle.toFixed(1);return;}
+        before();e.angle=angle;if(!e.route?.length)$('ev-route-angle').value=angle.toFixed(1);changed();refresh();
+    }
+    $('ev-rotate-left').onclick=()=>changeInitialHeading(a=>a-90);
+    $('ev-rotate-right').onclick=()=>changeInitialHeading(a=>a+90);
+    $('ev-rotate-flip').onclick=()=>changeInitialHeading(a=>a+180);
+    $('ev-initial-angle').onchange=()=>changeInitialHeading(()=> $('ev-initial-angle').value===''?NaN:Number($('ev-initial-angle').value));
+    $('ev-heading-mode').onchange=()=>{
+        const e=selectedElement(),mode=$('ev-heading-mode').value;
+        if(simulation||!e||!vehicleKinds.has(e.kind)||!headingModes.includes(mode))return;
+        before();e.headingMode=mode;routeDisplayId=null;changed();refresh();
+    };
     $('ev-route-view').onchange=()=>{
         before();scene.routeVisibility=$('ev-route-view').value;changed();draw();
     };
@@ -988,7 +1056,7 @@ async function boot(){
             const data=parseRecordedPositions(await file.text());
             if(simulation||selectedElement()?.id!==e.id||!scene.elements.includes(e))throw Error('Selecciona el mismo vehículo e inténtalo de nuevo.');
             if(!confirm('¿Cargar '+(data.route.length+1)+' posiciones registradas y sustituir el recorrido y la posición inicial de '+e.name+'?'))return;
-            before();e.a={x:data.start.x,y:data.start.y};e.angle=data.start.angle;e.route=data.route;e.routeSource=file.name.slice(0,200);
+            before();e.a={x:data.start.x,y:data.start.y};e.angle=data.start.angle;e.route=data.route;e.routeSource=file.name.slice(0,200);e.headingMode='recorded';
             routeDisplayId=null;setTool('select');changed();refresh();status('Posiciones registradas importadas. Revisa su fuente y escala.');
         }catch(error){status(error.message||'No fue posible importar las posiciones.');}
     };
@@ -1104,9 +1172,12 @@ async function boot(){
     function syncPlayback(){
         const duration=durationOf(scene.elements),routeActive=simulation?.mode==='route',physicalActive=simulation?.mode==='physics';
         $('ev-play').disabled=physicalActive||duration<=0;
+        $('ev-preview-mode').hidden=!simulation;
+        $('ev-preview-mode-label').textContent=playing?'Reproducción en curso':'Vista de revisión pausada';
+        $('ev-edit-preview').textContent='Volver a editar';
         const empty=participants().filter(e=>!e.route?.length).length;
-        $('ev-playback-guide').hidden=physicalActive||duration>0||!participants().length;
-        $('ev-playback-guide').textContent=empty?'Faltan recorridos de '+empty+' '+(empty===1?'vehículo':'vehículos')+'. Selecciona un participante para registrar sus posiciones.':'';
+        $('ev-playback-guide').hidden=physicalActive||empty===0;
+        $('ev-playback-guide').textContent=empty?(duration>0?empty+' '+(empty===1?'vehículo permanece':'vehículos permanecen')+' en posición inicial porque no hay recorrido registrado.': 'Faltan recorridos. Selecciona un participante para registrar sus posiciones.'):'';
         $('ev-physics').disabled=routeActive;
         $('ev-play').textContent=routeActive?(playing?'Pausar recorrido':reviewBlocked||elapsed>=duration?'Repetir desde inicio':'Continuar recorrido'):'Reproducir todos';
         $('ev-review-warning').hidden=!routeActive||!reviewBlocked;
@@ -1166,6 +1237,7 @@ async function boot(){
         syncPlayback();draw();
     };
     $('ev-reset').onclick=()=>{resetPhysics();status(dirty?'Cambios sin guardar':'Edición restablecida');};
+    $('ev-edit-preview').onclick=()=>{$('ev-reset').click();};
     document.addEventListener('keydown',event=>{
         if(event.key==='Escape'&&fullscreenFallback){exitFallback();return;}
         if(/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName||''))return;

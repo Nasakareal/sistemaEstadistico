@@ -187,3 +187,13 @@ body.ev-editor-fullscreen{overflow:hidden!important}
 #editor-vial .ev-participants-details #ev-contact-add{margin-bottom:4px}
 
 #editor-vial #ev-route-fit{width:100%;margin-bottom:9px;font-weight:600;white-space:normal}
+
+#ev-north-angle{width:100%;margin:5px 0}
+#ev-inspector-scene>label{display:block;color:#c1d1df;font-size:14px}
+.ev-review-item{display:grid;gap:3px;border:1px solid #344858;border-radius:6px;background:#15242f;padding:8px;margin:5px 0;font-size:13px}
+.ev-review-item strong{font-size:14px;color:#d2e6f1}
+.ev-review-item span{color:#c0cfdb}
+.ev-review-item small{font-size:12px;font-weight:600}
+.ev-review-ok{color:#98e0ba}
+.ev-review-pending{color:#f1d29b}
+#editor-vial #ev-report{border-color:#5593a8;background:#204353;font-weight:600}

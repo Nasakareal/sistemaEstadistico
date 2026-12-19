@@ -121,9 +121,11 @@ function resizeRoad(e,length,angle){
 const roadAngle = e=>Math.atan2(e.b.y-e.a.y,e.b.x-e.a.x)*180/Math.PI;
 const clean = raw => {
     if (!raw || raw.version !== 1 || !Array.isArray(raw.elements) || raw.elements.length>500) throw Error('Formato de escenario incompatible.');
-    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,referenceNote:String(raw.referenceNote||'').slice(0,200),labelMode:['all','participants','selected'].includes(raw.labelMode)?raw.labelMode:'participants',routeVisibility:['all','selected','none'].includes(raw.routeVisibility)?raw.routeVisibility:'all',elements:raw.elements.map(value=>{
+    const ids=new Map();
+    const result={version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,referenceNote:String(raw.referenceNote||'').slice(0,200),labelMode:['all','participants','selected'].includes(raw.labelMode)?raw.labelMode:'participants',routeVisibility:['all','selected','none'].includes(raw.routeVisibility)?raw.routeVisibility:'all',elements:raw.elements.map(value=>{
         if (!value || !Object.prototype.hasOwnProperty.call(kinds,value.kind)) throw Error('Elemento desconocido.');
         const e={id:uid(),kind:value.kind,name:String(value.name||kinds[value.kind]).slice(0,100),a:point(value.a),angle:finite(value.angle,0,-360,360),folderId:String(value.folderId||'').slice(0,80),folderName:String(value.folderName||'').slice(0,100)};
+        if(typeof value.id==='string'&&!ids.has(value.id))ids.set(value.id,e.id);
         if (e.kind==='road'||e.kind==='measure'||e.kind==='median'||e.kind==='junction'){
             e.b=point(value.b);
             if(len(e.a,e.b)<0.1) throw Error('Segmento sin longitud.');
@@ -141,7 +143,7 @@ const clean = raw => {
         if(vehicleKinds.has(e.kind)){
             const spec=vehicleSpec(value.model,e.kind);
             e.model=spec.id;e.length=finite(value.length,spec.length,.5,25);e.width=finite(value.width,spec.width,.25,4);
-            e.color=validColor(value.color,spec.color);e.moving=Boolean(value.moving);e.route=normalizeRoute(value.route);e.observedSpeed=observedSpeed(value.observedSpeed);e.speedSource=String(value.speedSource||'').slice(0,200);
+            e.color=validColor(value.color,spec.color);e.moving=Boolean(value.moving);e.route=normalizeRoute(value.route);e.observedSpeed=observedSpeed(value.observedSpeed);e.speedSource=String(value.speedSource||'').slice(0,200);e.routeSource=String(value.routeSource||'').slice(0,200);
         }
         if(e.kind==='building'){
             e.buildingType=Object.prototype.hasOwnProperty.call(BUILDING_TYPES,value.buildingType)?value.buildingType:'house';
@@ -149,9 +151,15 @@ const clean = raw => {
             e.length=finite(value.length,spec.length,.3,100);e.width=finite(value.width,spec.width,.2,100);e.color=validColor(value.color,spec.color);
         }
         if(e.kind==='note'||e.kind==='contact') e.description=String(value.description||'').slice(0,200);
-        if(e.kind==='contact')e.contactTime=typeof value.contactTime==='number'?finite(value.contactTime,null,0,600):null;
+        if(e.kind==='contact'){
+            e.contactTime=typeof value.contactTime==='number'?finite(value.contactTime,null,0,600):null;
+            e.participantIds=Array.isArray(value.participantIds)?value.participantIds.filter(id=>typeof id==='string').slice(0,500):[];
+        }
         return e;
     })};
+    const valid=new Set(result.elements.filter(e=>vehicleKinds.has(e.kind)).map(e=>e.id));
+    for(const e of result.elements)if(e.kind==='contact')e.participantIds=[...new Set(e.participantIds.map(id=>ids.get(id)).filter(id=>valid.has(id)))];
+    return result;
 };
 const centerOf = e => e.b?{x:(e.a.x+e.b.x)/2,y:(e.a.y+e.b.y)/2}:e.a;
 const translated = (e,dx,dy) => {
@@ -192,6 +200,22 @@ const polygon = (g,points,color)=>g.poly(points.flatMap(p=>[p.x,p.y])).fill(colo
 const routePalette=[0x38bdf8,0xfbbf24,0xa78bfa,0x34d399,0xf472b6,0xf97316,0x67e8f9,0xe2e8f0];
 const routeNumber=i=>'V'+(i+1);
 const routeColor=i=>routePalette[i%routePalette.length];
+function parseRecordedPositions(text){
+    const lines=String(text).replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(line=>line.trim());
+    if(lines.length<3||lines.length>MAX_ROUTE_POINTS+2)throw Error('La tabla debe contener una posición inicial y entre 1 y 100 posiciones adicionales.');
+    const separator=lines[0].includes(';')?';':',';
+    const header=lines.shift().split(separator).map(v=>v.trim().toLowerCase());
+    if(header.join(',')!=='tiempo_s,x_m,y_m,orientacion_grados')throw Error('Encabezado requerido: tiempo_s,x_m,y_m,orientacion_grados');
+    const rows=lines.map((line,i)=>{
+        const cells=line.split(separator).map(v=>v.trim());
+        if(cells.length!==4||cells.some(v=>!v||!/^[-+]?(?:\d+(?:\.\d+)?|\.\d+)$/.test(v)))throw Error('Datos numéricos no válidos en la fila '+(i+2));
+        const [time,x,y,angle]=cells.map(Number);
+        if(![time,x,y,angle].every(Number.isFinite)||time<0||time>600||Math.abs(x)>10000||Math.abs(y)>10000||Math.abs(angle)>360)throw Error('Valor fuera del intervalo admitido en la fila '+(i+2));
+        return {time:Math.round(time*100)/100,x,y,angle};
+    });
+    if(rows[0].time!==0||rows.some((p,i)=>i>0&&p.time<=rows[i-1].time))throw Error('Los tiempos deben comenzar en 0 y aumentar sin duplicados.');
+    return {start:rows[0],route:rows.slice(1)};
+}
 function hasVisualOverlap(poses){
     const boxes=poses.map(p=>{
         const angle=p.angle*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle),x=p.a.x,y=p.a.y,hl=p.l/2,hw=p.w/2;
@@ -229,7 +253,7 @@ async function boot(){
     world.addChild(grid,roads,markings,paths,objects,labels,overlay);
     app.stage.addChild(world);
     let scene=blank(),templates=[],selected=null,tool='select',pending=null,hover=null,drag=null,history=[],lastSize={w:0,h:0},simulation=null,playing=false,elapsed=0,accumulator=0,dirty=false;
-    let chosenVehicle='sedanCompact',chosenBuilding='house',routeDisplayId=null,routeEditOnce=false,inspectorSelection=null,fullscreenFallback=false,fullscreenAnchor=null,reviewBlocked=false;
+    let chosenVehicle='sedanCompact',chosenBuilding='house',routeDisplayId=null,routeEditOnce=false,inspectorSelection=null,fullscreenFallback=false,fullscreenAnchor=null,reviewBlocked=false,contactFocus=null;
     const folderState=new Map();
     const camera={x:0,y:0,zoom:1},scale=()=>18*camera.zoom;
     const status=message=>{$('ev-status').textContent=message;};
@@ -271,6 +295,24 @@ async function boot(){
     document.addEventListener('fullscreenchange',()=>{if(!fullscreenFallback)fullscreenState(document.fullscreenElement===root);});
     const sceneRoads=()=>scene.elements.filter(e=>e.kind==='road');
     const participants=()=>scene.elements.filter(e=>vehicleKinds.has(e.kind));
+    const contacts=()=>scene.elements.filter(e=>e.kind==='contact');
+    function activeContact(){return contacts().find(e=>e.id===contactFocus)||contacts()[0]||null;}
+    const contactNumber=i=>'C'+(i+1);
+    function routeStatus(e){
+        if(!e.route?.length)return 'Sin recorrido registrado';
+        return e.routeSource?.trim()?e.route.length+' posiciones adicionales':e.route.length+' posiciones · falta fuente';
+    }
+    function openVehicleRoute(id){
+        if(simulation||!participants().some(e=>e.id===id))return;
+        selected=id;setTool('select');refresh();setInspector('route');
+    }
+    function removeElement(id){
+        before();scene.elements=scene.elements.filter(e=>e.id!==id);
+        for(const e of contacts())e.participantIds=(e.participantIds||[]).filter(p=>p!==id);
+        if(selected===id)selected=null;
+        if(contactFocus===id)contactFocus=null;
+        setTool('select');changed();refresh();
+    }
     function overlapAt(time){
         return hasVisualOverlap(participants().map(e=>({...positionAt(e,time),...dimension(e)})));
     }
@@ -420,7 +462,7 @@ async function boot(){
             if(e.showArrows!==false)for(let i=0;i<e.lanes;i++)directionalArrow(e,-w/2+(i+.5)*e.laneWidth,e.directions[i],markingNeighbors);
             if(canLabel(e))label(e.name,{x:e.a.x+(e.b.x-e.a.x)*.25,y:e.a.y+(e.b.y-e.a.y)*.25});
         }
-        const vehicles=participants(),vehicleIndex=new Map(vehicles.map((e,i)=>[e.id,i]));
+        const vehicles=participants(),vehicleIndex=new Map(vehicles.map((e,i)=>[e.id,i])),contactIndex=new Map(contacts().map((e,i)=>[e.id,i]));
         if(simulation?.mode!=='physics'&&scene.routeVisibility!=='none'){
             for(const [i,e] of vehicles.entries()){
                 if(!e.route?.length||(scene.routeVisibility==='selected'&&e.id!==selected))continue;
@@ -458,7 +500,7 @@ async function boot(){
                 overlay.circle(e.a.x,e.a.y,r).stroke({color:col,width:2/scale()});
                 line(overlay,{x:e.a.x-r,y:e.a.y},{x:e.a.x+r,y:e.a.y},col,2/scale());
                 line(overlay,{x:e.a.x,y:e.a.y-r},{x:e.a.x,y:e.a.y+r},col,2/scale());
-                if(canLabel(e)||scene.labelMode==='participants')label(e.name,{x:e.a.x,y:e.a.y-23/scale()},col);
+                if(canLabel(e)||scene.labelMode==='participants')label(contactNumber(contactIndex.get(e.id))+(scene.labelMode==='all'?' · '+e.name:''),{x:e.a.x,y:e.a.y-23/scale()},col);
             }else if(e.kind==='note'){
                 objects.circle(e.a.x,e.a.y,.45).fill(0x38bdf8);
                 label(e.description||e.name,{x:e.a.x,y:e.a.y-1.25},0x7dd3fc);
@@ -566,8 +608,8 @@ async function boot(){
             const button=document.createElement('button');button.type='button';button.className='ev-route-person'+(e.id===selected?' active':'');button.disabled=Boolean(simulation);
             const swatch=document.createElement('span');swatch.className='ev-route-swatch';swatch.style.backgroundColor='#'+routeColor(i).toString(16).padStart(6,'0');
             const info=document.createElement('span');info.className='ev-route-person-text';info.textContent=name;
-            const count=document.createElement('small');count.textContent=(e.route?.length||0)+' posiciones';info.appendChild(count);
-            button.append(swatch,info);button.onclick=()=>{if(simulation)return;selected=e.id;setTool('select');refresh();setInspector('route');};legend.appendChild(button);
+            const count=document.createElement('small');count.textContent=routeStatus(e);info.appendChild(count);
+            button.append(swatch,info);button.onclick=()=>openVehicleRoute(e.id);legend.appendChild(button);
         }
         legend.hidden=!vehicles.length;
         picker.disabled=Boolean(simulation)||!vehicles.length;picker.hidden=vehicles.length<=6;
@@ -579,6 +621,7 @@ async function boot(){
         $('ev-route-progress').textContent=count?count+' '+(count===1?'posición añadida':'posiciones añadidas'):'Posición inicial lista';
         $('ev-observed-speed').value=current.observedSpeed??'';
         $('ev-speed-source').value=current.speedSource||'';
+        $('ev-route-source').value=current.routeSource||'';
         if(routeDisplayId!==current.id){
             routeDisplayId=current.id;
             $('ev-route-time').value=Math.min(600,(current.route?.at(-1)?.time||0)+1).toFixed(1);
@@ -587,15 +630,68 @@ async function boot(){
         for(const input of panel.querySelectorAll('input,button'))input.disabled=Boolean(simulation);
         updateRouteControls();
         list.replaceChildren();
-        const start=document.createElement('div');start.className='ev-route-start';start.textContent='0.0 s · Posición inicial';list.appendChild(start);
+        const start=document.createElement('div');start.className='ev-route-row';
+        const startText=document.createElement('span');startText.textContent='0.0 s · Inicio';
+        const viewStart=document.createElement('button');viewStart.type='button';viewStart.textContent='Ver';viewStart.onclick=()=>focusPoint(current.a);
+        start.append(startText,viewStart);list.appendChild(start);
+        $('ev-route-clear').disabled=Boolean(simulation)||!count;
         for(const p of normalizeRoute(current.route)){
             const row=document.createElement('div');row.className='ev-route-row';
             const caption=document.createElement('span');caption.textContent=p.time.toFixed(2)+' s';
+            const view=document.createElement('button');view.type='button';view.textContent='Ver';view.onclick=()=>focusPoint(p);
             const edit=document.createElement('button');edit.type='button';edit.textContent='Ajustar';edit.disabled=Boolean(simulation);
-            edit.onclick=()=>{$('ev-route-time').value=p.time;$('ev-route-angle').value=p.angle;$('ev-route-auto-angle').checked=false;setTool('route');routeEditOnce=true;updateRouteControls();};
+            edit.onclick=()=>{focusPoint(p);$('ev-route-time').value=p.time;$('ev-route-angle').value=p.angle;$('ev-route-auto-angle').checked=false;setTool('route');routeEditOnce=true;updateRouteControls();};
             const remove=document.createElement('button');remove.type='button';remove.textContent='Quitar';remove.disabled=Boolean(simulation);
-            remove.onclick=()=>{before();current.route=normalizeRoute(current.route).filter(x=>x.time!==p.time);changed();refresh();};
-            row.append(caption,edit,remove);list.appendChild(row);
+            remove.onclick=()=>{before();current.route=normalizeRoute(current.route).filter(x=>x.time!==p.time);routeDisplayId=null;changed();refresh();};
+            row.append(caption,view,edit,remove);list.appendChild(row);
+        }
+    }
+    function renderContactPanel(current){
+        const records=contacts(),vehicles=participants(),list=$('ev-contact-records'),linkedList=$('ev-contact-participants');
+        if(current?.kind==='contact')contactFocus=current.id;
+        const record=activeContact();contactFocus=record?.id||null;
+        list.replaceChildren(new Option('Seleccionar contacto',''));
+        for(const [i,e] of records.entries())list.add(new Option(contactNumber(i)+' · '+e.name,e.id));
+        list.value=record?.id||'';list.disabled=Boolean(simulation)||!records.length;
+        $('ev-contact-empty').hidden=Boolean(record);
+        $('ev-contact-record').hidden=!record;
+        $('ev-contact-new').disabled=Boolean(simulation);
+        if(!record)return;
+        $('ev-contact-name').value=record.name;
+        $('ev-contact-time').value=record.contactTime??'';
+        $('ev-contact-source').value=record.description||'';
+        for(const el of $('ev-contact-record').querySelectorAll('input,button,textarea'))el.disabled=Boolean(simulation);
+        linkedList.replaceChildren();
+        const links=new Set(record.participantIds||[]),linked=vehicles.filter(e=>links.has(e.id));
+        const recorded=linked.filter(e=>e.route?.length);
+        const sourced=recorded.filter(e=>e.routeSource?.trim());
+        const missing=[];
+        if(linked.length<2)missing.push('Identifica los participantes');
+        if(!record.description?.trim())missing.push('Agrega la fuente de la marca');
+        if(linked.length>recorded.length)missing.push('Registra los recorridos faltantes');
+        if(recorded.length>sourced.length)missing.push('Indica la fuente de los recorridos');
+        $('ev-contact-summary').textContent=linked.length+' vinculados · '+recorded.length+' con recorrido';
+        $('ev-contact-missing').textContent=missing.length?missing.join(' · ')+'.':'Datos básicos registrados. Pendiente revisión técnica.';
+        $('ev-contact-missing').classList.toggle('ev-evidence-complete',!missing.length);
+        for(const [i,e] of vehicles.entries()){
+            const row=document.createElement('div');row.className='ev-contact-person';
+            const labelEl=document.createElement('label');labelEl.className='ev-contact-person-label';
+            const check=document.createElement('input');check.type='checkbox';check.checked=links.has(e.id);check.disabled=Boolean(simulation);
+            const title=document.createElement('span');title.textContent=routeNumber(i)+' · '+e.name;
+            check.onchange=()=>{
+                if(simulation)return;
+                before();const next=new Set(record.participantIds||[]);
+                if(check.checked)next.add(e.id);else next.delete(e.id);
+                record.participantIds=[...next];changed();renderContactPanel(current);draw();
+            };
+            labelEl.append(check,title);
+            const detail=document.createElement('small');detail.textContent=routeStatus(e);
+            const action=document.createElement('button');action.type='button';action.textContent=e.route?.length?'Revisar recorrido':'Registrar recorrido';action.disabled=Boolean(simulation)||!links.has(e.id);
+            action.onclick=()=>openVehicleRoute(e.id);
+            row.append(labelEl,detail,action);linkedList.appendChild(row);
+        }
+        if(!vehicles.length){
+            const text=document.createElement('p');text.className='ev-model-note';text.textContent='Añade los vehículos que se identifiquen en tus registros.';linkedList.appendChild(text);
         }
     }
     function refresh(){
@@ -609,7 +705,7 @@ async function boot(){
         $('ev-selection').textContent=current?current.name:'Sin selección';
         if(inspectorSelection!==selected){
             inspectorSelection=selected;
-            if(current)setInspector(vehicleKinds.has(current.kind)?'route':'properties');
+            if(current)setInspector(vehicleKinds.has(current.kind)?'route':current.kind==='contact'?'contact':'properties');
         }
         $('ev-delete').disabled=!current||Boolean(simulation);
         $('ev-undo').disabled=!history.length||Boolean(simulation);
@@ -686,24 +782,22 @@ async function boot(){
                 field(props,'Ancho (m)','number',dimension(current).w,v=>current.width=finite(v,dimension(current).w,.2,100),{min:.2,max:100,step:.1});
                 field(props,'Color del techo','color',colorInput(current.color),v=>current.color=parseInt(v.slice(1),16));
             }
-            if(current.kind==='note'||current.kind==='contact')field(props,'Observación o fuente','text',current.description||'',v=>current.description=v.slice(0,200),{maxLength:200});
-            if(current.kind==='contact'){
-                field(props,'Tiempo documentado (s, opcional)','number',current.contactTime??'',v=>current.contactTime=Number.isFinite(v)?finite(v,null,0,600):null,{min:0,max:600,step:.1});
-                const text=document.createElement('p');text.className='ev-model-note';text.textContent='Marca de evidencia independiente de los recorridos. No calcula el impacto.';props.appendChild(text);
-            }
+            if(current.kind==='note')field(props,'Observación o fuente','text',current.description||'',v=>current.description=v.slice(0,200),{maxLength:200});
             if(current.b){const p=document.createElement('div');p.textContent='Longitud: '+len(current.a,current.b).toFixed(2)+' m';props.appendChild(p);}
         }
         renderFolders(list);
         renderRoutePanel(current);
+        renderContactPanel(current);
         syncPlayback();
         draw();
     }
-    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.',contact:'Marca el lugar del contacto según la evidencia disponible.'};
+    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.',contact:'Marca el lugar del contacto según la evidencia disponible.',moveContact:'Marca la ubicación corregida de este registro.'};
     function setTool(value){
         tool=value;pending=null;hover=null;routeEditOnce=false;
         for(const btn of root.querySelectorAll('[data-tool]'))btn.classList.toggle('active',btn.dataset.tool===value);
         for(const btn of root.querySelectorAll('[data-model]')){const active=value==='vehicle'&&btn.dataset.model===chosenVehicle;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active));}
-        $('ev-help').textContent=hints[value];app.canvas.style.cursor=value==='pan'?'grab':value==='select'?'default':'crosshair';updateRouteControls();draw();
+        $('ev-help').textContent=hints[value];app.canvas.style.cursor=value==='pan'?'grab':value==='select'?'default':'crosshair';updateRouteControls();
+        $('ev-contact-new').classList.toggle('active',value==='contact');$('ev-contact-move').classList.toggle('active',value==='moveContact');draw();
     }
     function hit(p){
         const list=[...scene.elements].reverse();
@@ -732,14 +826,14 @@ async function boot(){
         if(kind==='junction')Object.assign(e,{width:10,surface:'asphalt'});
         if(vehicleKinds.has(kind)){
             const spec=vehicleSpec(kind==='vehicle'?chosenVehicle:null,kind);
-            Object.assign(e,{model:spec.id,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>vehicleKinds.has(x.kind)).length+1),moving:false,route:[],observedSpeed:null,speedSource:'',angle:$('ev-align-vehicle').checked?roadAlignedAngle(a,sceneRoads()):0});
+            Object.assign(e,{model:spec.id,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>vehicleKinds.has(x.kind)).length+1),moving:false,route:[],observedSpeed:null,speedSource:'',routeSource:'',angle:$('ev-align-vehicle').checked?roadAlignedAngle(a,sceneRoads()):0});
         }
         if(kind==='building'){
             const spec=buildingSpec(chosenBuilding);
             Object.assign(e,{buildingType:chosenBuilding,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>x.kind==='building').length+1)});
         }
         if(kind==='note')e.description='Nueva observación';
-        if(kind==='contact'){e.description='';e.contactTime=null;}
+        if(kind==='contact'){e.description='';e.contactTime=null;e.participantIds=[];contactFocus=e.id;}
         scene.elements.push(e);selected=e.id;changed();refresh();
     }
     app.canvas.addEventListener('pointerdown',event=>{
@@ -770,7 +864,15 @@ async function boot(){
             if(len(pending,q)<.25)return;
             const a=pending;pending=null;hover=null;create(tool,a,q);return;
         }
-        if(tool==='contact'){create(tool,snap(w));setTool('select');return;}
+        if(tool==='contact'){
+            const q=snap(w),near=contacts().find(e=>len(e.a,q)<=Math.max(.4,16/scale()));
+            if(near){selected=near.id;contactFocus=near.id;setTool('select');refresh();setInspector('contact');status('Se seleccionó la marca existente. No se añadió una duplicada.');return;}
+            create(tool,q);setTool('select');setInspector('contact');return;
+        }
+        if(tool==='moveContact'){
+            const record=activeContact();if(!record){setTool('select');return;}
+            before();record.a=snap(w);selected=record.id;setTool('select');changed();refresh();setInspector('contact');return;
+        }
         if(tool!=='select'){create(tool,snap(w));return;}
         const active=selectedElement();
         if(active?.b){
@@ -819,11 +921,14 @@ async function boot(){
     function zoom(factor,p){const anchor=toWorld(p);camera.zoom=Math.max(.2,Math.min(5,camera.zoom*factor));camera.x=p.x-anchor.x*scale();camera.y=p.y-anchor.y*scale();draw();}
     app.canvas.addEventListener('wheel',event=>{event.preventDefault();zoom(event.deltaY<0?1.15:1/1.15,toScreen(event));},{passive:false});
     const centerScreen=()=>{const {w,h}=screenSize();return {x:w/2,y:h/2};};
+    function focusPoint(p){
+        const c=centerScreen();camera.x=c.x-p.x*scale();camera.y=c.y-p.y*scale();draw();
+    }
     $('ev-zoom-in').onclick=()=>zoom(1.2,centerScreen());
     $('ev-zoom-out').onclick=()=>zoom(1/1.2,centerScreen());
     $('ev-center').onclick=()=>{camera.zoom=1;center();if(scene.elements.length){const positions=scene.elements.flatMap(e=>e.b?[e.a,e.b]:[e.a]);const minX=Math.min(...positions.map(p=>p.x)),maxX=Math.max(...positions.map(p=>p.x)),minY=Math.min(...positions.map(p=>p.y)),maxY=Math.max(...positions.map(p=>p.y));const s=screenSize();camera.zoom=Math.max(.2,Math.min(2,(s.w-70)/(18*Math.max(6,maxX-minX)),(s.h-70)/(18*Math.max(6,maxY-minY))));camera.x=s.w/2-(minX+maxX)/2*scale();camera.y=s.h/2-(minY+maxY)/2*scale();}draw();};
     for(const btn of root.querySelectorAll('[data-tool]'))btn.onclick=()=>{if(!simulation||btn.dataset.tool==='pan')setTool(btn.dataset.tool);};
-    $('ev-delete').onclick=()=>{if(simulation||!selectedElement())return;before();scene.elements=scene.elements.filter(e=>e.id!==selected);selected=null;setTool('select');changed();refresh();};
+    $('ev-delete').onclick=()=>{if(simulation||!selectedElement())return;removeElement(selected);};
     $('ev-undo').onclick=()=>{if(simulation||!history.length)return;scene=history.pop();selected=null;setTool('select');changed();refresh();};
     $('ev-name').addEventListener('change',()=>{scene.name=$('ev-name').value.trim()||'Proyecto sin título';changed();});
     $('ev-auto-join').onchange=()=>{if(simulation){$('ev-auto-join').checked=scene.autoJoin;return;}before();scene.autoJoin=$('ev-auto-join').checked;changed();refresh();};
@@ -843,7 +948,49 @@ async function boot(){
     };
     $('ev-contact-add').onclick=()=>{
         if(simulation)return;
-        setTool(tool==='contact'?'select':'contact');
+        setInspector('contact');
+        if(contacts().length){renderContactPanel(selectedElement());return;}
+        setTool('contact');
+    };
+    $('ev-contact-new').onclick=()=>{if(!simulation)setTool(tool==='contact'?'select':'contact');};
+    $('ev-contact-move').onclick=()=>{if(!simulation&&activeContact())setTool(tool==='moveContact'?'select':'moveContact');};
+    $('ev-contact-records').onchange=()=>{
+        if(simulation)return;
+        contactFocus=$('ev-contact-records').value||null;
+        const record=activeContact();selected=record?.id||null;setTool('select');refresh();setInspector('contact');
+    };
+    function updateContact(change){
+        const record=activeContact();if(simulation||!record)return;
+        before();change(record);changed();refresh();setInspector('contact');
+    }
+    $('ev-contact-name').onchange=()=>updateContact(e=>{e.name=$('ev-contact-name').value.trim().slice(0,100)||'Contacto observado';});
+    $('ev-contact-source').onchange=()=>updateContact(e=>{e.description=$('ev-contact-source').value.trim().slice(0,200);});
+    $('ev-contact-time').onchange=()=>updateContact(e=>{const v=$('ev-contact-time').value;e.contactTime=v===''?null:finite(Number(v),null,0,600);});
+    $('ev-contact-remove').onclick=()=>{
+        const record=activeContact();
+        if(!simulation&&record&&confirm('¿Eliminar solamente esta marca? Los recorridos de los vehículos se conservarán.')){removeElement(record.id);setInspector('contact');}
+    };
+    $('ev-route-source').onchange=()=>{
+        const e=selectedElement();if(simulation||!e||!vehicleKinds.has(e.kind))return;
+        before();e.routeSource=$('ev-route-source').value.trim().slice(0,200);changed();refresh();
+    };
+    $('ev-route-clear').onclick=()=>{
+        const e=selectedElement();if(simulation||!e||!vehicleKinds.has(e.kind)||!e.route?.length)return;
+        if(!confirm('¿Borrar el recorrido de '+e.name+'? Se conservarán el vehículo, su posición inicial y sus vínculos.'))return;
+        before();e.route=[];e.routeSource='';routeDisplayId=null;setTool('select');changed();refresh();
+    };
+    $('ev-route-import').onclick=()=>{if(!simulation&&vehicleKinds.has(selectedElement()?.kind))$('ev-route-file').click();};
+    $('ev-route-file').onchange=async()=>{
+        const file=$('ev-route-file').files[0],e=selectedElement();$('ev-route-file').value='';
+        if(!file||simulation||!e||!vehicleKinds.has(e.kind))return;
+        try{
+            if(file.size>80_000)throw Error('Archivo de posiciones demasiado grande.');
+            const data=parseRecordedPositions(await file.text());
+            if(simulation||selectedElement()?.id!==e.id||!scene.elements.includes(e))throw Error('Selecciona el mismo vehículo e inténtalo de nuevo.');
+            if(!confirm('¿Cargar '+(data.route.length+1)+' posiciones registradas y sustituir el recorrido y la posición inicial de '+e.name+'?'))return;
+            before();e.a={x:data.start.x,y:data.start.y};e.angle=data.start.angle;e.route=data.route;e.routeSource=file.name.slice(0,200);
+            routeDisplayId=null;setTool('select');changed();refresh();status('Posiciones registradas importadas. Revisa su fuente y escala.');
+        }catch(error){status(error.message||'No fue posible importar las posiciones.');}
     };
     $('ev-route-add').onclick=()=>{
         const e=selectedElement();
@@ -957,6 +1104,9 @@ async function boot(){
     function syncPlayback(){
         const duration=durationOf(scene.elements),routeActive=simulation?.mode==='route',physicalActive=simulation?.mode==='physics';
         $('ev-play').disabled=physicalActive||duration<=0;
+        const empty=participants().filter(e=>!e.route?.length).length;
+        $('ev-playback-guide').hidden=physicalActive||duration>0||!participants().length;
+        $('ev-playback-guide').textContent=empty?'Faltan recorridos de '+empty+' '+(empty===1?'vehículo':'vehículos')+'. Selecciona un participante para registrar sus posiciones.':'';
         $('ev-physics').disabled=routeActive;
         $('ev-play').textContent=routeActive?(playing?'Pausar recorrido':reviewBlocked||elapsed>=duration?'Repetir desde inicio':'Continuar recorrido'):'Reproducir todos';
         $('ev-review-warning').hidden=!routeActive||!reviewBlocked;

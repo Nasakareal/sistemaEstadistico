@@ -395,7 +395,15 @@ async function boot(){
     const rotated=(e,x,y)=>{const a=e.angle*Math.PI/180;return {x:e.a.x+x*Math.cos(a)-y*Math.sin(a),y:e.a.y+x*Math.sin(a)+y*Math.cos(a)};};
     function drawArtwork(g,e,art){
         const d=dimension(e);
-        for(const shape of art)polygon(g,shape.points.map(([x,y])=>rotated(e,x*d.l,y*d.w)),shape.color);
+        for(const shape of art)polygon(g,shape.points.map(([rawX,rawY])=>{
+            let x=rawX,y=rawY;
+            const severity=(e.damage||0)/100,crush=.34*severity;
+            if(e.damageZone==='front'&&x>.18)x-=crush*((x-.18)/.32);
+            if(e.damageZone==='rear'&&x<-.18)x+=crush*((-x-.18)/.32);
+            if(e.damageZone==='left'&&y<-.18)y+=crush*((-y-.18)/.32);
+            if(e.damageZone==='right'&&y>.18)y-=crush*((y-.18)/.32);
+            return rotated(e,x*d.l,y*d.w);
+        }),shape.color);
     }
     function box(g,e,l,w,color){
         polygon(g,[rotated(e,-l/2,-w/2),rotated(e,l/2,-w/2),rotated(e,l/2,w/2),rotated(e,-l/2,w/2)],color);
@@ -577,7 +585,7 @@ async function boot(){
                     for(let i=0;i<=count;i++){const x=total/2-(i+.5)*Math.min(car,total/(count+1));box(objects,{...e,a:rotated(e,x,0)},Math.min(car,total/(count+1))-.25,dimension(e).w-.35,i===0?0xd5d9d7:0x65798a);}
                     for(let i=0;i<=count+1;i++){const x=total/2-i*total/(count+1),q=rotated(e,x,0),a=rotated(e,x,-dimension(e).w/2),b=rotated(e,x,dimension(e).w/2);line(objects,a,b,0x202b34,.15);}
                 }else drawArtwork(objects,e,vehicleArtwork(vehicleSpec(e.model,e.kind),e.color));
-                if(e.damage>0&&e.kind!=='train'){const d=dimension(e),x=e.damageZone==='front'?d.l/2:e.damageZone==='rear'?-d.l/2:0,y=e.damageZone==='left'?-d.w/2:e.damageZone==='right'?d.w/2:0;line(objects,rotated(e,x-.25,y),rotated(e,x,y+(y<0?.18:-.18)),0xf43f5e,.07*Math.max(.2,e.damage/40));}
+
                 if(canLabel(source)){
                     const i=vehicleIndex.get(source.id),labelText=scene.labelMode==='all'?routeNumber(i)+' · '+e.name:routeNumber(i);
                     label(labelText,{x:e.a.x,y:e.a.y-dimension(e).w/2-14/scale()},routeColor(i));

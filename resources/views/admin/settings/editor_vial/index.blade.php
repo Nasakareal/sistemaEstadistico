@@ -102,7 +102,8 @@
                     <input id="ev-timeline" type="range" min="0" max="1" step="0.01" value="0" disabled>
                     <span id="ev-time">0.0 s</span>
                 </div>
-                <small>Recorrido según observaciones. No calcula impactos.</small>
+                <div id="ev-review-warning" role="alert" hidden><strong>Reproducción detenida</strong><span>Los contornos aproximados se superponen. Revisa las posiciones y los tiempos documentados; no se calcula una respuesta física.</span></div>
+                <small>Revisión visual de posiciones registradas. No calcula impactos.</small>
             </div>
         </main>
 
@@ -115,7 +116,11 @@
             </div>
             <p id="ev-selection">Sin selección</p>
             <section id="ev-inspector-route">
-                <label for="ev-route-vehicle">Vehículo</label>
+                <label for="ev-route-view">Recorridos en el plano</label>
+                <select id="ev-route-view"><option value="all">Todos los participantes</option><option value="selected">Solo seleccionado</option><option value="none">Ocultar recorridos</option></select>
+                <div id="ev-route-legend" aria-label="Participantes y colores"></div>
+                <button id="ev-contact-add" type="button"><i class="fas fa-map-marker-alt"></i> Marcar contacto observado</button>
+                <label for="ev-route-vehicle" class="ev-visually-hidden">Vehículo</label>
                 <select id="ev-route-vehicle"><option value="">Selecciona un vehículo</option></select>
                 <p id="ev-route-empty" class="ev-model-note">Coloca un vehículo o selecciónalo en el plano para marcar su recorrido.</p>
                 <section id="ev-route-panel" hidden>

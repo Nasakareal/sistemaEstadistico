@@ -8,7 +8,7 @@ const bundleUrl = document.currentScript?.src;
 if (bundleUrl) __webpack_public_path__ = new URL('../', bundleUrl).href;
 
 const $ = id => document.getElementById(id);
-const kinds = {road:'Calle',median:'Camellón',junction:'Área de unión',building:'Edificación',vehicle:'Vehículo',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación'};
+const kinds = {road:'Calle',median:'Camellón',junction:'Área de unión',building:'Edificación',vehicle:'Vehículo',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación',contact:'Contacto observado'};
 const infrastructure = new Set(['road','median','junction','building','crosswalk','sign']);
 const vehicleKinds = new Set(['car','truck','vehicle']);
 const clone = value => JSON.parse(JSON.stringify(value));
@@ -16,7 +16,7 @@ const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+M
 const finite = (value, fallback=0, min=-10000, max=10000) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : fallback;
 const point = p => ({x:finite(p?.x),y:finite(p?.y)});
 const len = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
-const blank = () => ({version:1,name:'Proyecto sin título',autoJoin:true,referenceNote:'',labelMode:'participants',elements:[]});
+const blank = () => ({version:1,name:'Proyecto sin título',autoJoin:true,referenceNote:'',labelMode:'participants',routeVisibility:'all',elements:[]});
 const surfaces={
     asphalt:{label:'Asfalto',color:0x454e58},
     concrete:{label:'Concreto hidráulico',color:0x8b9095},
@@ -121,7 +121,7 @@ function resizeRoad(e,length,angle){
 const roadAngle = e=>Math.atan2(e.b.y-e.a.y,e.b.x-e.a.x)*180/Math.PI;
 const clean = raw => {
     if (!raw || raw.version !== 1 || !Array.isArray(raw.elements) || raw.elements.length>500) throw Error('Formato de escenario incompatible.');
-    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,referenceNote:String(raw.referenceNote||'').slice(0,200),labelMode:['all','participants','selected'].includes(raw.labelMode)?raw.labelMode:'participants',elements:raw.elements.map(value=>{
+    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,referenceNote:String(raw.referenceNote||'').slice(0,200),labelMode:['all','participants','selected'].includes(raw.labelMode)?raw.labelMode:'participants',routeVisibility:['all','selected','none'].includes(raw.routeVisibility)?raw.routeVisibility:'all',elements:raw.elements.map(value=>{
         if (!value || !Object.prototype.hasOwnProperty.call(kinds,value.kind)) throw Error('Elemento desconocido.');
         const e={id:uid(),kind:value.kind,name:String(value.name||kinds[value.kind]).slice(0,100),a:point(value.a),angle:finite(value.angle,0,-360,360),folderId:String(value.folderId||'').slice(0,80),folderName:String(value.folderName||'').slice(0,100)};
         if (e.kind==='road'||e.kind==='measure'||e.kind==='median'||e.kind==='junction'){
@@ -148,7 +148,8 @@ const clean = raw => {
             const spec=buildingSpec(e.buildingType);
             e.length=finite(value.length,spec.length,.3,100);e.width=finite(value.width,spec.width,.2,100);e.color=validColor(value.color,spec.color);
         }
-        if(e.kind==='note') e.description=String(value.description||'').slice(0,200);
+        if(e.kind==='note'||e.kind==='contact') e.description=String(value.description||'').slice(0,200);
+        if(e.kind==='contact')e.contactTime=typeof value.contactTime==='number'?finite(value.contactTime,null,0,600):null;
         return e;
     })};
 };
@@ -188,6 +189,33 @@ function roadAlignedAngle(p,roads){
 const roadWidth = e=>e.kind==='junction'?e.width:e.lanes*e.laneWidth;
 const line = (g,a,b,color,width=0.08,alpha=1)=>g.moveTo(a.x,a.y).lineTo(b.x,b.y).stroke({color,width,alpha});
 const polygon = (g,points,color)=>g.poly(points.flatMap(p=>[p.x,p.y])).fill(color);
+const routePalette=[0x38bdf8,0xfbbf24,0xa78bfa,0x34d399,0xf472b6,0xf97316,0x67e8f9,0xe2e8f0];
+const routeNumber=i=>'V'+(i+1);
+const routeColor=i=>routePalette[i%routePalette.length];
+function hasVisualOverlap(poses){
+    const boxes=poses.map(p=>{
+        const angle=p.angle*Math.PI/180,c=Math.cos(angle),s=Math.sin(angle),x=p.a.x,y=p.a.y,hl=p.l/2,hw=p.w/2;
+        const u={x:c,y:s},v={x:-s,y:c},rx=Math.abs(c)*hl+Math.abs(s)*hw,ry=Math.abs(s)*hl+Math.abs(c)*hw;
+        return {x,y,hl,hw,u,v,minX:x-rx,maxX:x+rx,minY:y-ry,maxY:y+ry};
+    }).sort((a,b)=>a.minX-b.minX);
+    const dot=(a,b)=>a.x*b.x+a.y*b.y;
+    for(let i=0;i<boxes.length;i++){
+        const a=boxes[i];
+        for(let j=i+1;j<boxes.length;j++){
+            const b=boxes[j];
+            if(b.minX>=a.maxX)break;
+            if(a.maxY<=b.minY||b.maxY<=a.minY)continue;
+            const delta={x:b.x-a.x,y:b.y-a.y};
+            const overlap=[a.u,a.v,b.u,b.v].every(axis=>{
+                const ar=a.hl*Math.abs(dot(a.u,axis))+a.hw*Math.abs(dot(a.v,axis));
+                const br=b.hl*Math.abs(dot(b.u,axis))+b.hw*Math.abs(dot(b.v,axis));
+                return Math.abs(dot(delta,axis))<ar+br-.000001;
+            });
+            if(overlap)return true;
+        }
+    }
+    return false;
+}
 
 async function boot(){
     const root=$('editor-vial');
@@ -197,11 +225,11 @@ async function boot(){
     await app.init({resizeTo:host,background:0x101c26,antialias:true,autoDensity:true,resolution:Math.min(window.devicePixelRatio||1,2)});
     host.appendChild(app.canvas);
     app.canvas.style.cursor='default';
-    const world=new Container(),grid=new Graphics(),roads=new Graphics(),markings=new Graphics(),objects=new Graphics(),labels=new Container(),overlay=new Graphics();
-    world.addChild(grid,roads,markings,objects,labels,overlay);
+    const world=new Container(),grid=new Graphics(),roads=new Graphics(),markings=new Graphics(),paths=new Graphics(),objects=new Graphics(),labels=new Container(),overlay=new Graphics();
+    world.addChild(grid,roads,markings,paths,objects,labels,overlay);
     app.stage.addChild(world);
     let scene=blank(),templates=[],selected=null,tool='select',pending=null,hover=null,drag=null,history=[],lastSize={w:0,h:0},simulation=null,playing=false,elapsed=0,accumulator=0,dirty=false;
-    let chosenVehicle='sedanCompact',chosenBuilding='house',routeDisplayId=null,routeEditOnce=false,inspectorSelection=null,fullscreenFallback=false,fullscreenAnchor=null;
+    let chosenVehicle='sedanCompact',chosenBuilding='house',routeDisplayId=null,routeEditOnce=false,inspectorSelection=null,fullscreenFallback=false,fullscreenAnchor=null,reviewBlocked=false;
     const folderState=new Map();
     const camera={x:0,y:0,zoom:1},scale=()=>18*camera.zoom;
     const status=message=>{$('ev-status').textContent=message;};
@@ -242,8 +270,16 @@ async function boot(){
     };
     document.addEventListener('fullscreenchange',()=>{if(!fullscreenFallback)fullscreenState(document.fullscreenElement===root);});
     const sceneRoads=()=>scene.elements.filter(e=>e.kind==='road');
+    const participants=()=>scene.elements.filter(e=>vehicleKinds.has(e.kind));
+    function overlapAt(time){
+        return hasVisualOverlap(participants().map(e=>({...positionAt(e,time),...dimension(e)})));
+    }
+    function blockReview(){
+        reviewBlocked=true;playing=false;
+        status('Reproducción detenida: los contornos aproximados se superponen.');
+    }
     const canLabel=e=>scene.labelMode==='all'||e.id===selected||(scene.labelMode==='participants'&&vehicleKinds.has(e.kind));
-    const categoryOf=e=>vehicleKinds.has(e.kind)?'Vehículos':e.kind==='building'?'Edificaciones':e.kind==='road'?'Vías':e.kind==='median'||e.kind==='junction'?'Camellones y uniones':e.kind==='measure'||e.kind==='note'?'Mediciones y observaciones':'Señalización';
+    const categoryOf=e=>vehicleKinds.has(e.kind)?'Vehículos':e.kind==='building'?'Edificaciones':e.kind==='road'?'Vías':e.kind==='median'||e.kind==='junction'?'Camellones y uniones':e.kind==='measure'||e.kind==='note'||e.kind==='contact'?'Mediciones y observaciones':'Señalización';
     const assignFolder=(elements,name)=>{
         const id=uid();
         for(const e of elements){e.folderId=id;e.folderName=name;}
@@ -347,7 +383,7 @@ async function boot(){
     }
     function draw(){
         world.position.set(camera.x,camera.y);world.scale.set(scale());
-        for(const g of [grid,roads,markings,objects,overlay])g.clear();
+        for(const g of [grid,roads,markings,paths,objects,overlay])g.clear();
         for(const t of labels.removeChildren())t.destroy();
         const s=screenSize(),lo=toWorld({x:0,y:0}),hi=toWorld({x:s.w,y:s.h});
         const step=camera.zoom<.5?10:5;
@@ -384,6 +420,19 @@ async function boot(){
             if(e.showArrows!==false)for(let i=0;i<e.lanes;i++)directionalArrow(e,-w/2+(i+.5)*e.laneWidth,e.directions[i],markingNeighbors);
             if(canLabel(e))label(e.name,{x:e.a.x+(e.b.x-e.a.x)*.25,y:e.a.y+(e.b.y-e.a.y)*.25});
         }
+        const vehicles=participants(),vehicleIndex=new Map(vehicles.map((e,i)=>[e.id,i]));
+        if(simulation?.mode!=='physics'&&scene.routeVisibility!=='none'){
+            for(const [i,e] of vehicles.entries()){
+                if(!e.route?.length||(scene.routeVisibility==='selected'&&e.id!==selected))continue;
+                const color=routeColor(i),frames=routePoints(e),active=e.id===selected;
+                const thickness=(active?3.2:2.3)/scale();
+                for(let j=1;j<frames.length;j++)line(paths,frames[j-1],frames[j],color,thickness,.9);
+                for(const [j,p] of frames.entries()){
+                    paths.circle(p.x,p.y,(j===0||j===frames.length-1?4.5:3)/scale()).fill(color);
+                    if(!simulation&&active&&tool==='route'&&j===frames.length-1)label(p.time.toFixed(1)+' s',{x:p.x,y:p.y-16/scale()},color);
+                }
+            }
+        }
         for(const source of scene.elements){
             if(source.kind==='road'||source.kind==='median'||source.kind==='junction')continue;
             let e=source;
@@ -392,7 +441,10 @@ async function boot(){
             else if(simulation?.mode==='route'&&vehicleKinds.has(e.kind))e={...e,...positionAt(e,elapsed)};
             if(vehicleKinds.has(e.kind)){
                 drawArtwork(objects,e,vehicleArtwork(vehicleSpec(e.model,e.kind),e.color));
-                if(canLabel(source))label(e.name,{x:e.a.x,y:e.a.y-dimension(e).w/2-1});
+                if(canLabel(source)){
+                    const i=vehicleIndex.get(source.id),labelText=scene.labelMode==='all'?routeNumber(i)+' · '+e.name:routeNumber(i);
+                    label(labelText,{x:e.a.x,y:e.a.y-dimension(e).w/2-14/scale()},routeColor(i));
+                }
             }else if(e.kind==='building'){
                 drawArtwork(objects,e,buildingArtwork(e.buildingType,e.color));
             }else if(e.kind==='crosswalk'){
@@ -401,6 +453,12 @@ async function boot(){
                 objects.circle(e.a.x,e.a.y,.7).fill(0xf5ce66).stroke({color:0x101c26,width:.12});
                 label('!',e.a,0x111827);
                 if(canLabel(e))label(e.name,{x:e.a.x,y:e.a.y-1.3});
+            }else if(e.kind==='contact'){
+                const r=11/scale(),col=0xfbbf24;
+                overlay.circle(e.a.x,e.a.y,r).stroke({color:col,width:2/scale()});
+                line(overlay,{x:e.a.x-r,y:e.a.y},{x:e.a.x+r,y:e.a.y},col,2/scale());
+                line(overlay,{x:e.a.x,y:e.a.y-r},{x:e.a.x,y:e.a.y+r},col,2/scale());
+                if(canLabel(e)||scene.labelMode==='participants')label(e.name,{x:e.a.x,y:e.a.y-23/scale()},col);
             }else if(e.kind==='note'){
                 objects.circle(e.a.x,e.a.y,.45).fill(0x38bdf8);
                 label(e.description||e.name,{x:e.a.x,y:e.a.y-1.25},0x7dd3fc);
@@ -411,11 +469,6 @@ async function boot(){
             }
         }
         const current=selectedElement();
-        if(!simulation&&current&&vehicleKinds.has(current.kind)&&current.route?.length){
-            const points=routePoints(current);
-            for(let i=1;i<points.length;i++)line(overlay,points[i-1],points[i],0x38bdf8,.15,.9);
-            for(const p of points){overlay.circle(p.x,p.y,Math.max(.25,4/scale())).fill(0x38bdf8);if(tool==='route'||p===points.at(-1))label(p.time.toFixed(1)+' s',{x:p.x,y:p.y-13/scale()},0x7dd3fc);}
-        }
         if(current&&!simulation){
             if(current.kind==='road'||current.kind==='median'||current.kind==='junction'){
                 const outline=current.kind==='road'?profilePoints(current,true):current.kind==='junction'?profilePoints({...current,lanes:1,laneWidth:current.width,aux:[],shoulderLeft:0,shoulderRight:0}):medianPoints(current);
@@ -502,11 +555,22 @@ async function boot(){
         $('ev-route-angle').disabled=Boolean(simulation)||$('ev-route-auto-angle').checked;
     }
     function renderRoutePanel(current){
-        const panel=$('ev-route-panel'),list=$('ev-route-list'),picker=$('ev-route-vehicle');
-        picker.replaceChildren(new Option('Selecciona un vehículo',''));
-        const vehicles=scene.elements.filter(e=>vehicleKinds.has(e.kind));
-        for(const e of vehicles)picker.add(new Option(e.name,e.id));
-        picker.disabled=Boolean(simulation)||!vehicles.length;
+        const panel=$('ev-route-panel'),list=$('ev-route-list'),picker=$('ev-route-vehicle'),legend=$('ev-route-legend');
+        picker.replaceChildren(new Option('Selecciona un vehículo',''));legend.replaceChildren();
+        const vehicles=participants();
+        $('ev-route-view').value=scene.routeVisibility;
+        $('ev-contact-add').disabled=Boolean(simulation);
+        for(const [i,e] of vehicles.entries()){
+            const name=routeNumber(i)+' · '+e.name;
+            picker.add(new Option(name,e.id));
+            const button=document.createElement('button');button.type='button';button.className='ev-route-person'+(e.id===selected?' active':'');button.disabled=Boolean(simulation);
+            const swatch=document.createElement('span');swatch.className='ev-route-swatch';swatch.style.backgroundColor='#'+routeColor(i).toString(16).padStart(6,'0');
+            const info=document.createElement('span');info.className='ev-route-person-text';info.textContent=name;
+            const count=document.createElement('small');count.textContent=(e.route?.length||0)+' posiciones';info.appendChild(count);
+            button.append(swatch,info);button.onclick=()=>{if(simulation)return;selected=e.id;setTool('select');refresh();setInspector('route');};legend.appendChild(button);
+        }
+        legend.hidden=!vehicles.length;
+        picker.disabled=Boolean(simulation)||!vehicles.length;picker.hidden=vehicles.length<=6;
         panel.hidden=!current||!vehicleKinds.has(current.kind);
         $('ev-route-empty').hidden=!panel.hidden;
         picker.value=panel.hidden?'':current.id;
@@ -622,7 +686,11 @@ async function boot(){
                 field(props,'Ancho (m)','number',dimension(current).w,v=>current.width=finite(v,dimension(current).w,.2,100),{min:.2,max:100,step:.1});
                 field(props,'Color del techo','color',colorInput(current.color),v=>current.color=parseInt(v.slice(1),16));
             }
-            if(current.kind==='note')field(props,'Observación','text',current.description||'',v=>current.description=v.slice(0,200),{maxLength:200});
+            if(current.kind==='note'||current.kind==='contact')field(props,'Observación o fuente','text',current.description||'',v=>current.description=v.slice(0,200),{maxLength:200});
+            if(current.kind==='contact'){
+                field(props,'Tiempo documentado (s, opcional)','number',current.contactTime??'',v=>current.contactTime=Number.isFinite(v)?finite(v,null,0,600):null,{min:0,max:600,step:.1});
+                const text=document.createElement('p');text.className='ev-model-note';text.textContent='Marca de evidencia independiente de los recorridos. No calcula el impacto.';props.appendChild(text);
+            }
             if(current.b){const p=document.createElement('div');p.textContent='Longitud: '+len(current.a,current.b).toFixed(2)+' m';props.appendChild(p);}
         }
         renderFolders(list);
@@ -630,7 +698,7 @@ async function boot(){
         syncPlayback();
         draw();
     }
-    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.'};
+    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.',contact:'Marca el lugar del contacto según la evidencia disponible.'};
     function setTool(value){
         tool=value;pending=null;hover=null;routeEditOnce=false;
         for(const btn of root.querySelectorAll('[data-tool]'))btn.classList.toggle('active',btn.dataset.tool===value);
@@ -671,6 +739,7 @@ async function boot(){
             Object.assign(e,{buildingType:chosenBuilding,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>x.kind==='building').length+1)});
         }
         if(kind==='note')e.description='Nueva observación';
+        if(kind==='contact'){e.description='';e.contactTime=null;}
         scene.elements.push(e);selected=e.id;changed();refresh();
     }
     app.canvas.addEventListener('pointerdown',event=>{
@@ -701,6 +770,7 @@ async function boot(){
             if(len(pending,q)<.25)return;
             const a=pending;pending=null;hover=null;create(tool,a,q);return;
         }
+        if(tool==='contact'){create(tool,snap(w));setTool('select');return;}
         if(tool!=='select'){create(tool,snap(w));return;}
         const active=selectedElement();
         if(active?.b){
@@ -768,6 +838,13 @@ async function boot(){
         selected=$('ev-route-vehicle').value||null;setTool('select');refresh();setInspector('route');
     };
     $('ev-route-auto-angle').onchange=updateRouteControls;
+    $('ev-route-view').onchange=()=>{
+        before();scene.routeVisibility=$('ev-route-view').value;changed();draw();
+    };
+    $('ev-contact-add').onclick=()=>{
+        if(simulation)return;
+        setTool(tool==='contact'?'select':'contact');
+    };
     $('ev-route-add').onclick=()=>{
         const e=selectedElement();
         if(simulation||!e||!vehicleKinds.has(e.kind))return;
@@ -881,7 +958,9 @@ async function boot(){
         const duration=durationOf(scene.elements),routeActive=simulation?.mode==='route',physicalActive=simulation?.mode==='physics';
         $('ev-play').disabled=physicalActive||duration<=0;
         $('ev-physics').disabled=routeActive;
-        $('ev-play').textContent=routeActive?(playing?'Pausar recorrido':elapsed>=duration?'Repetir recorrido':'Continuar recorrido'):'Reproducir todos';
+        $('ev-play').textContent=routeActive?(playing?'Pausar recorrido':reviewBlocked||elapsed>=duration?'Repetir desde inicio':'Continuar recorrido'):'Reproducir todos';
+        $('ev-review-warning').hidden=!routeActive||!reviewBlocked;
+        $('ev-reset').textContent=routeActive?'Editar posiciones':'Volver a editar';
         $('ev-route-play').textContent=$('ev-play').textContent;
         $('ev-route-play').disabled=$('ev-play').disabled;
         $('ev-physics').textContent=physicalActive?(playing?'Pausar demostración':'Continuar demostración'):'Demostración física';
@@ -891,7 +970,7 @@ async function boot(){
         $('ev-time').textContent=routeActive?elapsed.toFixed(1)+' / '+duration.toFixed(1)+' s':physicalActive?elapsed.toFixed(1)+' s':'0.0 / '+duration.toFixed(1)+' s';
     }
     function resetPhysics(){
-        playing=false;elapsed=0;accumulator=0;
+        playing=false;elapsed=0;accumulator=0;reviewBlocked=false;
         if(simulation?.engine){Matter.Composite.clear(simulation.engine.world,false);Matter.Engine.clear(simulation.engine);}
         simulation=null;refresh();
     }
@@ -901,8 +980,10 @@ async function boot(){
         if(!duration){status('Selecciona un vehículo y añade una posición documentada.');return;}
         if(playing){playing=false;syncPlayback();return;}
         if(!simulation){setTool('select');simulation={mode:'route',duration};elapsed=0;pending=null;drag=null;}
-        if(elapsed>=duration)elapsed=0;
-        playing=true;status('Reproducción de observaciones · sin predicción de impactos');refresh();
+        if(reviewBlocked||elapsed>=duration)elapsed=0;
+        reviewBlocked=false;
+        if(overlapAt(elapsed)){blockReview();refresh();return;}
+        playing=true;status('Reproducción de observaciones · revisión visual');refresh();
     }
     function togglePhysics(){
         if(simulation?.mode==='route')return;
@@ -928,7 +1009,11 @@ async function boot(){
         const duration=durationOf(scene.elements);if(!duration||simulation?.mode==='physics')return;
         const target=Number($('ev-timeline').value);
         if(!simulation){setTool('select');simulation={mode:'route',duration};pending=null;drag=null;refresh();}
-        playing=false;elapsed=Math.max(0,Math.min(duration,target));syncPlayback();draw();
+        playing=false;
+        const next=Math.max(0,Math.min(duration,target));
+        if(overlapAt(next))blockReview();
+        else{elapsed=next;reviewBlocked=false;status('Revisión de posiciones registradas');}
+        syncPlayback();draw();
     };
     $('ev-reset').onclick=()=>{resetPhysics();status(dirty?'Cambios sin guardar':'Edición restablecida');};
     document.addEventListener('keydown',event=>{
@@ -945,8 +1030,13 @@ async function boot(){
         if(s.w!==lastSize.w||s.h!==lastSize.h){if(lastSize.w){camera.x+=(s.w-lastSize.w)/2;camera.y+=(s.h-lastSize.h)/2;}lastSize=s;draw();}
         if(!playing||!simulation)return;
         if(simulation.mode==='route'){
-            elapsed=Math.min(simulation.duration,elapsed+Math.min(ticker.deltaMS,100)/1000);
-            if(elapsed>=simulation.duration){playing=false;status('Recorrido concluido. Restablece para editar.');}
+            const target=Math.min(simulation.duration,elapsed+Math.min(ticker.deltaMS,100)/1000);
+            while(elapsed<target){
+                const next=Math.min(target,elapsed+1/30);
+                if(overlapAt(next)){blockReview();break;}
+                elapsed=next;
+            }
+            if(!reviewBlocked&&elapsed>=simulation.duration){playing=false;status('Recorrido concluido. Edita posiciones o repite.');}
         }else{
             accumulator+=Math.min(ticker.deltaMS,100);
             while(accumulator>=1000/60){Matter.Engine.update(simulation.engine,1000/60);elapsed+=1/60;accumulator-=1000/60;}

@@ -25,6 +25,7 @@
             <input id="ev-file" type="file" accept=".json,application/json" hidden>
         </div>
         <span id="ev-status" role="status">Iniciando editor…</span>
+        <span id="ev-reference-note" hidden></span>
     </div>
 
     <div class="ev-workspace">
@@ -35,6 +36,7 @@
             <h3>Infraestructura</h3>
             <button class="ev-tool" type="button" data-tool="road"><i class="fas fa-road"></i> Dibujar calle</button>
             <label class="ev-auto-join"><input id="ev-auto-join" type="checkbox" checked> Unión automática</label>
+            <button class="ev-tool" type="button" data-tool="median"><i class="fas fa-tree"></i> Dibujar camellón</button>
             <button class="ev-tool" type="button" data-tool="crosswalk"><i class="fas fa-bars"></i> Paso peatonal</button>
             <button class="ev-tool" type="button" data-tool="sign"><i class="fas fa-exclamation-triangle"></i> Señal</button>
             <h3>Participantes</h3>
@@ -53,7 +55,7 @@
             <button id="ev-preset-insert" type="button"><i class="fas fa-plus"></i> Insertar cruce</button>
             <h3>Escenarios preinstalados</h3>
             <select id="ev-regional-list" aria-label="Escenario preinstalado">
-                <option value="cointzio">Morelia · Cointzio (preliminar)</option>
+                <option value="cointzio">Morelia · Cointzio (según captura)</option>
                 <option value="mixed">Auditoría urbana · pavimento mixto</option>
             </select>
             <button id="ev-regional-insert" type="button"><i class="fas fa-plus"></i> Insertar escenario</button>

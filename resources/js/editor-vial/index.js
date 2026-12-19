@@ -8,9 +8,9 @@ const bundleUrl = document.currentScript?.src;
 if (bundleUrl) __webpack_public_path__ = new URL('../', bundleUrl).href;
 
 const $ = id => document.getElementById(id);
-const kinds = {road:'Calle',median:'Camellón',junction:'Área de unión',building:'Edificación',vehicle:'Vehículo',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación',contact:'Contacto observado'};
-const infrastructure = new Set(['road','median','junction','building','crosswalk','sign']);
-const vehicleKinds = new Set(['car','truck','vehicle']);
+const kinds = {rail:'Vía férrea',road:'Calle',median:'Camellón',junction:'Área de unión',building:'Edificación',vehicle:'Vehículo',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación',contact:'Contacto observado'};
+const infrastructure = new Set(['rail','road','median','junction','building','crosswalk','sign']);
+const vehicleKinds = new Set(['car','truck','vehicle','train']);
 const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
 const finite = (value, fallback=0, min=-10000, max=10000) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : fallback;
@@ -130,6 +130,7 @@ const clean = raw => {
             e.b=point(value.b);
             if(len(e.a,e.b)<0.1) throw Error('Segmento sin longitud.');
         }
+        if(e.kind==='rail'){e.direction=value.direction==='reverse'?'reverse':'forward';e.speed=observedSpeed(value.speed)??40;e.wagons=Math.round(finite(value.wagons,4,0,40));e.wagonLength=finite(value.wagonLength,12,4,30);e.railGauge=finite(value.railGauge,1.435,1,2);}
         if(e.kind==='road'){
             e.lanes=Math.round(finite(value.lanes,2,1,8));
             e.laneWidth=finite(value.laneWidth,3.5,2,5);
@@ -140,7 +141,8 @@ const clean = raw => {
         }
         if(e.kind==='median')e.width=finite(value.width,3,0.5,20);
         if(e.kind==='junction'){e.width=finite(value.width,10,.5,40);e.surface=surfaceType(value.surface);}
-        if(vehicleKinds.has(e.kind)){
+        if(e.kind==='train'){e.length=finite(value.length,24,8,500);e.width=finite(value.width,3.2,2,6);e.wagons=Math.round(finite(value.wagons,2,0,40));e.wagonLength=finite(value.wagonLength,12,4,30);e.direction=value.direction==='reverse'?'reverse':'forward';e.damage=finite(value.damage,0,0,100);e.damageZone=['front','rear','left','right'].includes(value.damageZone)?value.damageZone:'front';e.massKg=finite(value.massKg,100000,1000,5000000);e.driveSpeed=observedSpeed(value.driveSpeed)??40;e.route=normalizeRoute(value.route);e.routeSource=String(value.routeSource||'').slice(0,200);e.headingMode=headingModeFor({...e,headingMode:value.headingMode});}
+        if(vehicleKinds.has(e.kind)&&e.kind!=='train'){
             const spec=vehicleSpec(value.model,e.kind);
             e.model=spec.id;e.length=finite(value.length,spec.length,.5,25);e.width=finite(value.width,spec.width,.25,4);
             e.color=validColor(value.color,spec.color);e.moving=Boolean(value.moving);e.massKg=finite(value.massKg,1500,10,80000);e.driveSpeed=observedSpeed(value.driveSpeed);e.roundTurns=value.roundTurns!==false;e.route=normalizeRoute(value.route);e.observedSpeed=observedSpeed(value.observedSpeed);e.speedSource=String(value.speedSource||'').slice(0,200);e.routeSource=String(value.routeSource||'').slice(0,200);e.headingMode=headingModeFor({...e,headingMode:value.headingMode});
@@ -178,7 +180,7 @@ const local = (e,p) => {
 };
 const dimension = e=>{
     const spec=vehicleKinds.has(e.kind)?vehicleSpec(e.model,e.kind):buildingSpec(e.buildingType);
-    return {l:e.length||spec.length,w:e.width||spec.width};
+    return {l:e.kind==='train'?e.length||24:e.length||spec.length,w:e.kind==='train'?e.width||3.2:e.width||spec.width};
 };
 const colorInput=c=>'#'+validColor(c,0xb1a89a).toString(16).padStart(6,'0');
 function roadAlignedAngle(p,roads){
@@ -228,7 +230,7 @@ function buildReviewReport(snapshot,image,viewLabel){
     const table=(headers,rows)=>rows.length?'<table><thead><tr>'+headers.map(v=>'<th>'+h(v)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(v=>'<td>'+h(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>':'<p>Sin registros.</p>';
     const heading=title=>'<h2>'+h(title)+'</h2>';
     const date=new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short'}).format(new Date());
-    return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+h(snapshot.name)+'</title><style>@page{size:A4;margin:15mm}*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#172536;max-width:1000px;margin:24px auto;padding:0 20px}h1{font-size:25px;margin:0}h2{font-size:17px;margin:22px 0 8px;border-bottom:1px solid #bccbd5;padding-bottom:5px}p{margin:7px 0}.notice{background:#f3f6f8;padding:10px;border-left:4px solid #507087}.diagram{width:100%;height:auto;display:block;border:1px solid #bac9d2;margin:10px 0}table{border-collapse:collapse;width:100%;table-layout:auto;margin:10px 0;font-size:12px}th,td{text-align:left;vertical-align:top;border:1px solid #c7d2db;padding:7px;overflow-wrap:anywhere}th{background:#e4ebf1}tr{break-inside:avoid}small{color:#536474}@media print{body{margin:0;padding:0;max-width:none}h2{break-after:avoid}thead{display:table-header-group}.diagram{max-height:175mm;object-fit:contain}}</style></head><body><header><small>Seguridad Vial · Revisión documental</small><h1>'+h(snapshot.name)+'</h1><p>Exportado: '+h(date)+'</p></header><p class="notice">Croquis ilustrativo basado en datos introducidos por el operador. No acredita precisión topográfica, dinámica de impacto ni validez pericial.</p>'+heading('Croquis')+'<p>'+h(viewLabel)+'</p>'+imageMarkup+(snapshot.referenceNote?'<p>'+h(snapshot.referenceNote)+'</p>':'')+heading('Revisión de información')+table(['Aspecto','Registro','Revisión'],reviewScene(snapshot).map(v=>[v.label,v.detail,v.ok?'Registrado':'Revisar si corresponde']))+heading('Participantes')+table(['Identificación','Modelo genérico','Posiciones añadidas','Fuente del recorrido','Velocidad declarada / fuente'],vehicles.map((e,i)=>[vehicleNames.get(e.id),vehicleSpec(e.model,e.kind).label,e.route?.length||0,e.routeSource||'Sin fuente',e.observedSpeed==null?'Sin dato':e.observedSpeed+' km/h · '+(e.speedSource||'Sin fuente')]))+heading('Parámetros de simulación · hipótesis')+table(['Vehículo','Velocidad de prueba','Masa supuesta','Ruta'],vehicles.map(e=>{const direct=contacts.some(c=>c.proposal&&c.participantIds.length===2&&c.participantIds.includes(e.id));return [vehicleNames.get(e.id),e.driveSpeed!=null?e.driveSpeed+' km/h':direct?'30 km/h':'Tiempos registrados',(e.massKg??1500)+' kg',direct?'Recta sincronizada':e.driveSpeed==null?'Original':e.roundTurns===false?'Por segmentos':'Curvas suavizadas'];}))+heading('Contactos documentados')+table(['Marca','Participantes vinculados','Tiempo anotado','Evidencia'],contacts.map((e,i)=>['C'+(i+1)+' · '+(e.proposal?'[Propuesta] ':'')+e.name,(e.participantIds||[]).map(id=>vehicleNames.get(id)).filter(Boolean).join(', ')||'Sin identificar',e.contactTime==null?'Sin dato':e.contactTime+' s',e.description||'Sin fuente']))+heading('Infraestructura')+table(['Vía','Carriles','Material','Longitud dibujada'],roads.map(e=>[e.name,e.lanes,surfaces[surfaceType(e.surface)].label,len(e.a,e.b).toFixed(2)+' m']))+heading('Mediciones y observaciones')+table(['Tipo','Nombre','Registro'],records.map(e=>[kinds[e.kind],e.name,e.kind==='measure'?len(e.a,e.b).toFixed(2)+' m':e.description||'Sin observación']))+'</body></html>';
+    return '<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+h(snapshot.name)+'</title><style>@page{size:A4;margin:15mm}*{box-sizing:border-box}body{font:14px/1.5 Arial,sans-serif;color:#172536;max-width:1000px;margin:24px auto;padding:0 20px}h1{font-size:25px;margin:0}h2{font-size:17px;margin:22px 0 8px;border-bottom:1px solid #bccbd5;padding-bottom:5px}p{margin:7px 0}.notice{background:#f3f6f8;padding:10px;border-left:4px solid #507087}.diagram{width:100%;height:auto;display:block;border:1px solid #bac9d2;margin:10px 0}table{border-collapse:collapse;width:100%;table-layout:auto;margin:10px 0;font-size:12px}th,td{text-align:left;vertical-align:top;border:1px solid #c7d2db;padding:7px;overflow-wrap:anywhere}th{background:#e4ebf1}tr{break-inside:avoid}small{color:#536474}@media print{body{margin:0;padding:0;max-width:none}h2{break-after:avoid}thead{display:table-header-group}.diagram{max-height:175mm;object-fit:contain}}</style></head><body><header><small>Seguridad Vial · Revisión documental</small><h1>'+h(snapshot.name)+'</h1><p>Exportado: '+h(date)+'</p></header><p class="notice">Croquis ilustrativo basado en datos introducidos por el operador. No acredita precisión topográfica, dinámica de impacto ni validez pericial.</p>'+heading('Croquis')+'<p>'+h(viewLabel)+'</p>'+imageMarkup+(snapshot.referenceNote?'<p>'+h(snapshot.referenceNote)+'</p>':'')+heading('Revisión de información')+table(['Aspecto','Registro','Revisión'],reviewScene(snapshot).map(v=>[v.label,v.detail,v.ok?'Registrado':'Revisar si corresponde']))+heading('Participantes')+table(['Identificación','Modelo genérico','Posiciones añadidas','Fuente del recorrido','Velocidad declarada / fuente'],vehicles.map((e,i)=>[vehicleNames.get(e.id),e.kind==='train'?'Tren · '+e.wagons+' vagones':vehicleSpec(e.model,e.kind).label,e.route?.length||0,e.routeSource||'Sin fuente',e.observedSpeed==null?'Sin dato':e.observedSpeed+' km/h · '+(e.speedSource||'Sin fuente')]))+heading('Parámetros de simulación · hipótesis')+table(['Vehículo','Velocidad de prueba','Masa supuesta','Ruta'],vehicles.map(e=>{const direct=contacts.some(c=>c.proposal&&c.participantIds.length===2&&c.participantIds.includes(e.id));return [vehicleNames.get(e.id),e.driveSpeed!=null?e.driveSpeed+' km/h':direct?'30 km/h':'Tiempos registrados',(e.massKg??1500)+' kg',direct?'Recta sincronizada':e.driveSpeed==null?'Original':e.roundTurns===false?'Por segmentos':'Curvas suavizadas'];}))+heading('Contactos documentados')+table(['Marca','Participantes vinculados','Tiempo anotado','Evidencia'],contacts.map((e,i)=>['C'+(i+1)+' · '+(e.proposal?'[Propuesta] ':'')+e.name,(e.participantIds||[]).map(id=>vehicleNames.get(id)).filter(Boolean).join(', ')||'Sin identificar',e.contactTime==null?'Sin dato':e.contactTime+' s',e.description||'Sin fuente']))+heading('Infraestructura')+table(['Vía','Carriles','Material','Longitud dibujada'],roads.map(e=>[e.name,e.lanes,surfaces[surfaceType(e.surface)].label,len(e.a,e.b).toFixed(2)+' m']))+heading('Mediciones y observaciones')+table(['Tipo','Nombre','Registro'],records.map(e=>[kinds[e.kind],e.name,e.kind==='measure'?len(e.a,e.b).toFixed(2)+' m':e.description||'Sin observación']))+'</body></html>';
 }
 function parseRecordedPositions(text){
     const lines=String(text).replace(/^\uFEFF/,'').trim().split(/\r?\n/).filter(line=>line.trim());
@@ -506,8 +508,15 @@ async function boot(){
         for(const g of [grid,roads,markings,paths])g.clear();
         for(let x=Math.floor(lo.x/step)*step;x<hi.x;x+=step)line(grid,{x,y:lo.y},{x,y:hi.y},0x324657,x===0?2/scale():1/scale(),.55);
         for(let y=Math.floor(lo.y/step)*step;y<hi.y;y+=step)line(grid,{x:lo.x,y},{x:hi.x,y},0x324657,y===0?2/scale():1/scale(),.55);
+        const rails=scene.elements.filter(e=>e.kind==='rail');
         const roadElements=sceneRoads().sort((a,b)=>(a.surfacePriority||0)-(b.surfacePriority||0));
         const junctions=scene.elements.filter(e=>e.kind==='junction'),markingNeighbors=[...roadElements,...junctions];
+        for(const rail of rails){
+            const dx=rail.b.x-rail.a.x,dy=rail.b.y-rail.a.y,d=Math.hypot(dx,dy),nx=-dy/d,ny=dx/d;
+            for(let t=0;t<d;t+=1.8){const x=rail.a.x+dx*t/d,y=rail.a.y+dy*t/d;line(roads,{x:x+nx*.8,y:y+ny*.8},{x:x-nx*.8,y:y-ny*.8},0x927b60,.13);}
+            for(const o of [-.72,.72])line(roads,{x:rail.a.x+nx*o,y:rail.a.y+ny*o},{x:rail.b.x+nx*o,y:rail.b.y+ny*o},0xaeb7bb,.2);
+            label('Vía férrea · '+rail.direction+' · '+rail.speed+' km/h',centerOf(rail),0xd6c49c);
+        }
         for(const e of roadElements)if(e.sidewalk)polygon(roads,profilePoints(e,true,1),0x85939a);
         for(let i=0;i<roadElements.length;i++){
             const e=roadElements[i];
@@ -556,13 +565,19 @@ async function boot(){
             }
         }
         for(const source of scene.elements){
-            if(source.kind==='road'||source.kind==='median'||source.kind==='junction')continue;
+            if(source.kind==='road'||source.kind==='rail'||source.kind==='median'||source.kind==='junction')continue;
             let e=source;
             const body=simulation?.bodies?.get(e.id);
             if(body)e={...e,a:{x:body.position.x/20,y:body.position.y/20},angle:body.angle*180/Math.PI};
             else if(simulation?.mode==='route'&&vehicleKinds.has(e.kind))e={...e,...plans.get(e.id).pose(elapsed)};
             if(vehicleKinds.has(e.kind)){
-                drawArtwork(objects,e,vehicleArtwork(vehicleSpec(e.model,e.kind),e.color));
+                if(e.kind==='train'){
+                    const count=e.wagons||0,car=e.wagonLength||12,total=dimension(e).l;
+                    box(objects,e,total,dimension(e).w,0x334454);
+                    for(let i=0;i<=count;i++){const x=total/2-(i+.5)*Math.min(car,total/(count+1));box(objects,{...e,a:rotated(e,x,0)},Math.min(car,total/(count+1))-.25,dimension(e).w-.35,i===0?0xd5d9d7:0x65798a);}
+                    for(let i=0;i<=count+1;i++){const x=total/2-i*total/(count+1),q=rotated(e,x,0),a=rotated(e,x,-dimension(e).w/2),b=rotated(e,x,dimension(e).w/2);line(objects,a,b,0x202b34,.15);}
+                }else drawArtwork(objects,e,vehicleArtwork(vehicleSpec(e.model,e.kind),e.color));
+                if(e.damage>0&&e.kind!=='train'){const d=dimension(e),x=e.damageZone==='front'?d.l/2:e.damageZone==='rear'?-d.l/2:0,y=e.damageZone==='left'?-d.w/2:e.damageZone==='right'?d.w/2:0;line(objects,rotated(e,x-.25,y),rotated(e,x,y+(y<0?.18:-.18)),0xf43f5e,.07*Math.max(.2,e.damage/40));}
                 if(canLabel(source)){
                     const i=vehicleIndex.get(source.id),labelText=scene.labelMode==='all'?routeNumber(i)+' · '+e.name:routeNumber(i);
                     label(labelText,{x:e.a.x,y:e.a.y-dimension(e).w/2-14/scale()},routeColor(i));
@@ -592,11 +607,12 @@ async function boot(){
         }
         const current=selectedElement();
         if(current&&!simulation&&!exportClean){
-            if(current.kind==='road'||current.kind==='median'||current.kind==='junction'){
-                const outline=current.kind==='road'?profilePoints(current,true):current.kind==='junction'?profilePoints({...current,lanes:1,laneWidth:current.width,aux:[],shoulderLeft:0,shoulderRight:0}):medianPoints(current);
+            if(current.kind==='road'||current.kind==='rail'||current.kind==='median'||current.kind==='junction'){
+                const outline=current.kind==='road'?profilePoints(current,true):current.kind==='junction'?profilePoints({...current,lanes:1,laneWidth:current.width,aux:[],shoulderLeft:0,shoulderRight:0}):current.kind==='rail'?[]:medianPoints(current);
                 for(let i=0;i<outline.length;i++)line(overlay,outline[i],outline[(i+1)%outline.length],0x38bdf8,.14);
             }
             for(const p of current.b?[current.a,current.b]:[current.a])overlay.circle(p.x,p.y,Math.max(.6,8/scale())).stroke({color:0x38bdf8,width:2/scale()});
+            if(current.kind==='train'){field(props,'Vagones','number',current.wagons,v=>current.wagons=Math.round(finite(v,2,0,40)),{min:0,max:40,step:1});field(props,'Longitud total del tren (m)','number',current.length,v=>current.length=finite(v,24,8,500),{min:8,max:500,step:1});dropdown(props,'Sentido','direction' in current?current.direction:'forward',{forward:'Hacia adelante',reverse:'En reversa'},v=>current.direction=v);field(props,'Velocidad (km/h)','number',current.driveSpeed,v=>current.driveSpeed=finite(v,40,0,200),{min:0,max:200,step:1});}
             if(current.kind==='road'){
                 label('A',current.a,0x7dd3fc);label('B',current.b,0x7dd3fc);
                 if(camera.zoom>=.45)for(const aux of current.aux){
@@ -604,7 +620,7 @@ async function boot(){
                     label(auxTypes[aux.type],roadPoint(current,t,offset),0x7dd3fc);
                 }
             }
-            if(current.kind==='median'||current.kind==='junction'||current.kind==='building')label(current.name,centerOf(current),0x7dd3fc);
+            if(current.kind==='median'||current.kind==='junction'||current.kind==='building'||current.kind==='rail')label(current.name,centerOf(current),0x7dd3fc);
             if(vehicleKinds.has(current.kind)||current.kind==='building'){
                 const d=dimension(current),outline=[rotated(current,-d.l/2,-d.w/2),rotated(current,d.l/2,-d.w/2),rotated(current,d.l/2,d.w/2),rotated(current,-d.l/2,d.w/2)];
                 for(let i=0;i<outline.length;i++)line(overlay,outline[i],outline[(i+1)%outline.length],0x38bdf8,.11);
@@ -835,6 +851,9 @@ async function boot(){
             field(props,'Nombre','text',current.name,v=>current.name=v.slice(0,100),{maxLength:100});
             const folders=Object.fromEntries(scene.elements.filter(e=>e.folderId).map(e=>[e.folderId,e.folderName||'Escenario']));
             if(Object.keys(folders).length)dropdown(props,'Carpeta',current.folderId||'',{'':'Elementos del proyecto',...folders},v=>{current.folderId=v;current.folderName=folders[v]||'';});
+            if(current.kind==='rail'){dropdown(props,'Sentido del tren',current.direction,{forward:'A → B',reverse:'B → A'},v=>current.direction=v);field(props,'Velocidad del tren (km/h)','number',current.speed,v=>current.speed=finite(v,40,0,200),{min:0,max:200,step:1});field(props,'Vagones','number',current.wagons,v=>current.wagons=Math.round(finite(v,4,0,40)),{min:0,max:40,step:1});field(props,'Longitud de vagón (m)','number',current.wagonLength,v=>current.wagonLength=finite(v,12,4,30),{min:4,max:30,step:.5});field(props,'Ancho de vía (m)','number',current.railGauge,v=>current.railGauge=finite(v,1.435,1,2),{min:1,max:2,step:.001});}
+            if(current.kind==='train'){field(props,'Vagones','number',current.wagons,v=>current.wagons=Math.round(finite(v,2,0,40)),{min:0,max:40,step:1});field(props,'Longitud total del tren (m)','number',current.length,v=>current.length=finite(v,24,8,500),{min:8,max:500,step:1});dropdown(props,'Sentido','direction' in current?current.direction:'forward',{forward:'Hacia adelante',reverse:'En reversa'},v=>current.direction=v);field(props,'Velocidad (km/h)','number',current.driveSpeed,v=>current.driveSpeed=finite(v,40,0,200),{min:0,max:200,step:1});}
+            if(vehicleKinds.has(current.kind)&&current.kind!=='train'){field(props,'Daño visual (%)','number',current.damage||0,v=>current.damage=finite(v,0,0,100),{min:0,max:100,step:5});dropdown(props,'Zona de deformación',current.damageZone||'front',{front:'Frente',rear:'Parte trasera',left:'Lado izquierdo',right:'Lado derecho'},v=>current.damageZone=v);}
             if(current.kind==='road'){
                 field(props,'Giro (°)','number',Math.round(roadAngle(current)*10)/10,v=>resizeRoad(current,len(current.a,current.b),finite(v,roadAngle(current),-360,360)),{min:-360,max:360,step:1});
                 field(props,'Longitud (m)','number',Math.round(len(current.a,current.b)*100)/100,v=>resizeRoad(current,finite(v,len(current.a,current.b),1,500),roadAngle(current)),{min:1,max:500,step:.5});
@@ -889,7 +908,7 @@ async function boot(){
             if(!current.b&&current.kind!=='contact'){
                 field(props,'Orientación inicial (°)','number',current.angle,v=>current.angle=normalizeHeading(Number.isFinite(v)?v:current.angle),{min:-360,max:360,step:1});
             }
-            if(vehicleKinds.has(current.kind)){
+            if(vehicleKinds.has(current.kind)&&current.kind!=='train'){
                 const spec=vehicleSpec(current.model,current.kind),preview=document.createElement('canvas');preview.width=180;preview.height=85;preview.className='ev-prop-preview';drawThumbnail(preview,vehicleArtwork(spec,current.color),dimension(current).l,dimension(current).w);props.appendChild(preview);
                 dropdown(props,'Modelo de vehículo',spec.id,Object.fromEntries(VEHICLE_CATALOG.map(v=>[v.id,v.label])),v=>{const next=vehicleSpec(v);current.model=next.id;current.length=next.length;current.width=next.width;current.color=next.color;});
                 field(props,'Longitud (m)','number',dimension(current).l,v=>current.length=finite(v,dimension(current).l,.5,25),{min:.5,max:25,step:.1});
@@ -914,7 +933,7 @@ async function boot(){
         syncPlayback();
         draw();
     }
-    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.',contact:'Marca el lugar del contacto según la evidencia disponible.',moveContact:'Marca la ubicación corregida de este registro.'};
+    const hints={train:'Coloca el tren y configura sus vagones, sentido y velocidad.',rail:'Marca el inicio y el final de la vía férrea.',select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',junction:'Marca los extremos del área que unirá el pavimento.',route:'Haz clic en la posición documentada del vehículo.',building:'Haz clic para colocar la edificación.',vehicle:'Haz clic para colocar el vehículo seleccionado.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.',contact:'Marca el lugar del contacto según la evidencia disponible.',moveContact:'Marca la ubicación corregida de este registro.'};
     function setTool(value){
         tool=value;pending=null;hover=null;routeEditOnce=false;
         for(const btn of root.querySelectorAll('[data-tool]'))btn.classList.toggle('active',btn.dataset.tool===value);
@@ -941,13 +960,15 @@ async function boot(){
         before();
         const e={kind,id:uid(),name:kinds[kind]+' '+(scene.elements.filter(x=>x.kind===kind).length+1),a,angle:0};
         if(b)e.b=b;
+        if(kind==='rail'){Object.assign(e,{direction:'forward',speed:40,wagons:4,wagonLength:12,railGauge:1.435});}
         if(kind==='road'){
             roadOptions(Object.assign(e,{lanes:2,laneWidth:3.5,sidewalk:true,surface:'asphalt',surfacePriority:0}));
             if(scene.autoJoin)Object.assign(e,connectedRoadEnds(e,sceneRoads()));
         }
         if(kind==='median')e.width=3;
         if(kind==='junction')Object.assign(e,{width:10,surface:'asphalt'});
-        if(vehicleKinds.has(kind)){
+        if(kind==='train'){Object.assign(e,{name:'Tren 1',length:24,width:3.2,wagons:2,wagonLength:12,direction:'forward',damage:0,massKg:100000,driveSpeed:40,route:[],routeSource:'',headingMode:'track',color:0x718096});}
+        if(vehicleKinds.has(kind)&&kind!=='train'){
             const spec=vehicleSpec(kind==='vehicle'?chosenVehicle:null,kind);
             Object.assign(e,{model:spec.id,length:spec.length,width:spec.width,color:spec.color,name:spec.label+' '+(scene.elements.filter(x=>vehicleKinds.has(x.kind)).length+1),moving:false,driveSpeed:30,roundTurns:true,route:[],observedSpeed:null,speedSource:'',routeSource:'',headingMode:'track',angle:$('ev-align-vehicle').checked?roadAlignedAngle(a,sceneRoads()):0});
         }
@@ -987,7 +1008,8 @@ async function boot(){
             if(tool==='route')$('ev-help').textContent='Posición añadida. Marca otra o termina el recorrido.';
             return;
         }
-        if(tool==='road'||tool==='measure'||tool==='median'||tool==='junction'){
+        if(tool==='road'||tool==='rail'||tool==='measure'||tool==='median'||tool==='junction'){
+            if(tool==='rail'&&!pending){pending=snap(w);hover=pending;draw();return;}
             const q=tool==='road'?snapConnection(snap(w),pending,null):snap(w);
             if(!pending){pending=q;hover=q;draw();return;}
             if(len(pending,q)<.25)return;

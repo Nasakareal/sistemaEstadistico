@@ -93,7 +93,7 @@ export function motionPlans(vehicles,contact){
             plans.set(v.id,{frames:points,duration:points.at(-1).time,delay:0,pose:t=>positionAt(v,t),speed:null});
             continue;
         }
-        const frames=[{...v.a,time:0}],offset=v.headingMode==='reverse'?180:0;
+        const frames=[{...v.a,time:0}],offset=(v.headingMode==='reverse'||v.kind==='train'&&v.direction==='reverse')?180:0;
         let length=0;
         function add(p){
             const last=frames.at(-1),d=distance(last,p);

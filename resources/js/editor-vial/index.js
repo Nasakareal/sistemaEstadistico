@@ -6,15 +6,15 @@ const bundleUrl = document.currentScript?.src;
 if (bundleUrl) __webpack_public_path__ = new URL('../', bundleUrl).href;
 
 const $ = id => document.getElementById(id);
-const kinds = {road:'Calle',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación'};
-const infrastructure = new Set(['road','crosswalk','sign']);
+const kinds = {road:'Calle',median:'Camellón',crosswalk:'Paso peatonal',sign:'Señal',car:'Automóvil',truck:'Camioneta',measure:'Medición',note:'Observación'};
+const infrastructure = new Set(['road','median','crosswalk','sign']);
 const vehicleKinds = new Set(['car','truck']);
 const clone = value => JSON.parse(JSON.stringify(value));
 const uid = () => globalThis.crypto?.randomUUID?.() || Date.now().toString(36)+Math.random().toString(36).slice(2);
 const finite = (value, fallback=0, min=-10000, max=10000) => typeof value === 'number' && Number.isFinite(value) ? Math.max(min,Math.min(max,value)) : fallback;
 const point = p => ({x:finite(p?.x),y:finite(p?.y)});
 const len = (a,b) => Math.hypot(a.x-b.x,a.y-b.y);
-const blank = () => ({version:1,name:'Proyecto sin título',autoJoin:true,elements:[]});
+const blank = () => ({version:1,name:'Proyecto sin título',autoJoin:true,referenceNote:'',elements:[]});
 const surfaces={
     asphalt:{label:'Asfalto',color:0x454e58},
     concrete:{label:'Concreto hidráulico',color:0x8b9095},
@@ -25,6 +25,52 @@ const surfaces={
 };
 const surfaceType = value=>Object.prototype.hasOwnProperty.call(surfaces,value)?value:'asphalt';
 const roadSurface = e=>surfaces[surfaceType(e.surface)];
+const auxTypes={deceleration:'Desaceleración',acceleration:'Aceleración',other:'Auxiliar'};
+const taperTypes={start:'En A',end:'En B',both:'Ambos extremos',none:'Sin transición'};
+function normalizeAux(raw){
+    if(!raw||typeof raw!=='object')return null;
+    const start=finite(raw.start,0,0,99),end=finite(raw.end,100,1,100);
+    if(end-start<1)return null;
+    return {side:raw.side==='left'?'left':'right',type:Object.prototype.hasOwnProperty.call(auxTypes,raw.type)?raw.type:'other',start,end,width:finite(raw.width,3.2,1.5,5),taper:Object.prototype.hasOwnProperty.call(taperTypes,raw.taper)?raw.taper:'both',taperPct:finite(raw.taperPct,35,5,50)};
+}
+function auxWidthAt(aux,t){
+    const start=aux.start/100,end=aux.end/100,span=end-start;
+    if(t<start||t>end||span<=0)return 0;
+    const ramp=span*aux.taperPct/100;
+    let factor=1;
+    if(aux.taper==='start'||aux.taper==='both')factor=Math.min(factor,(t-start)/ramp);
+    if(aux.taper==='end'||aux.taper==='both')factor=Math.min(factor,(end-t)/ramp);
+    return aux.width*Math.max(0,factor);
+}
+function totalAuxWidth(e,side,t){
+    return Math.max(0,...(e.aux||[]).filter(a=>a.side===side).map(a=>auxWidthAt(a,t)));
+}
+function profileBreaks(e){
+    const out=[0,1],epsilon=.00001;
+    for(const aux of e.aux||[]){
+        const a=aux.start/100,b=aux.end/100,ramp=(b-a)*aux.taperPct/100;
+        out.push(Math.max(0,a-epsilon),a,b,Math.min(1,b+epsilon));
+        if(aux.taper==='start'||aux.taper==='both')out.push(a+ramp);
+        if(aux.taper==='end'||aux.taper==='both')out.push(b-ramp);
+    }
+    return [...new Set(out)].sort((a,b)=>a-b);
+}
+function roadPoint(e,t,offset){
+    const d=len(e.a,e.b),dx=(e.b.x-e.a.x)/d,dy=(e.b.y-e.a.y)/d;
+    return {x:e.a.x+(e.b.x-e.a.x)*t-dy*offset,y:e.a.y+(e.b.y-e.a.y)*t+dx*offset};
+}
+function profilePoints(e,shoulder=false,extra=0){
+    const values=profileBreaks(e),half=roadWidth(e)/2;
+    const edge=(t,side)=>half+totalAuxWidth(e,side,t)+(shoulder?(side==='left'?e.shoulderLeft:e.shoulderRight)||0:0)+extra;
+    return [...values.map(t=>roadPoint(e,t,-edge(t,'left'))),...values.slice().reverse().map(t=>roadPoint(e,t,edge(t,'right')))];
+}
+function medianPoints(e,inset=0){
+    const d=len(e.a,e.b),r=Math.min(e.width/2,d/2),radius=Math.max(.05,r-inset);
+    const aCenter=r/d,bCenter=1-r/d,points=[];
+    for(let i=0;i<=10;i++){const angle=Math.PI/2+Math.PI*i/10;points.push(roadPoint(e,aCenter+Math.cos(angle)*radius/d,Math.sin(angle)*radius));}
+    for(let i=0;i<=10;i++){const angle=-Math.PI/2+Math.PI*i/10;points.push(roadPoint(e,bCenter+Math.cos(angle)*radius/d,Math.sin(angle)*radius));}
+    return points;
+}
 function projectOnRoad(p,e){
     const dx=e.b.x-e.a.x,dy=e.b.y-e.a.y,d=dx*dx+dy*dy;
     const t=d?Math.max(0,Math.min(1,((p.x-e.a.x)*dx+(p.y-e.a.y)*dy)/d)):0;
@@ -55,6 +101,10 @@ const directionLabels = {forward:'A → B',backward:'B → A'};
 const defaultDirections = (count,mode='two_way') => Array.from({length:count},(_,i)=>mode==='forward'?'forward':mode==='backward'?'backward':i<Math.floor(count/2)?'backward':'forward');
 function roadOptions(e,raw=e){
     const previousDirections=raw.directions;
+    const previousAux=raw.aux;
+    e.shoulderLeft=finite(raw.shoulderLeft,0,0,5);
+    e.shoulderRight=finite(raw.shoulderRight,0,0,5);
+    e.aux=Array.isArray(previousAux)?previousAux.slice(0,4).map(normalizeAux).filter(Boolean):[];
     e.directions=defaultDirections(e.lanes).map((v,i)=>Object.prototype.hasOwnProperty.call(directionLabels,previousDirections?.[i])?previousDirections[i]:v);
     e.dividers=Array.from({length:e.lanes-1},(_,i)=>Object.prototype.hasOwnProperty.call(dividerLabels,raw.dividers?.[i])?raw.dividers[i]:e.directions[i]===e.directions[i+1]?'dashed':'solid');
     e.edges=['left','right'].map((_,i)=>['solid','dashed','none'].includes(raw.edges?.[i])?raw.edges[i]:'solid');
@@ -68,10 +118,10 @@ function resizeRoad(e,length,angle){
 const roadAngle = e=>Math.atan2(e.b.y-e.a.y,e.b.x-e.a.x)*180/Math.PI;
 const clean = raw => {
     if (!raw || raw.version !== 1 || !Array.isArray(raw.elements) || raw.elements.length>500) throw Error('Formato de escenario incompatible.');
-    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,elements:raw.elements.map(value=>{
+    return {version:1,name:String(raw.name||'Proyecto sin título').slice(0,100),autoJoin:raw.autoJoin!==false,referenceNote:String(raw.referenceNote||'').slice(0,200),elements:raw.elements.map(value=>{
         if (!value || !Object.prototype.hasOwnProperty.call(kinds,value.kind)) throw Error('Elemento desconocido.');
         const e={id:uid(),kind:value.kind,name:String(value.name||kinds[value.kind]).slice(0,100),a:point(value.a),angle:finite(value.angle,0,-360,360)};
-        if (e.kind==='road'||e.kind==='measure'){
+        if (e.kind==='road'||e.kind==='measure'||e.kind==='median'){
             e.b=point(value.b);
             if(len(e.a,e.b)<0.1) throw Error('Segmento sin longitud.');
         }
@@ -83,6 +133,7 @@ const clean = raw => {
             e.surfacePriority=value.surfacePriority===1?1:0;
             roadOptions(e,value);
         }
+        if(e.kind==='median')e.width=finite(value.width,3,0.5,20);
         if(vehicleKinds.has(e.kind)) e.moving=Boolean(value.moving);
         if(e.kind==='note') e.description=String(value.description||'').slice(0,200);
         return e;
@@ -178,12 +229,13 @@ async function boot(){
         if(start<1)visible.push([start,1]);
         return visible;
     }
-    function roadMarks(e,offset,color,style,neighbors){
+    function roadMarks(e,offset,color,style,neighbors,startT=0,endT=1){
         if(style==='none')return;
         const length=len(e.a,e.b),ux=(e.b.x-e.a.x)/length,uy=(e.b.y-e.a.y)/length;
         const a={x:e.a.x-uy*offset,y:e.a.y+ux*offset},b={x:e.b.x-uy*offset,y:e.b.y+ux*offset};
         const segment=(i,j)=>line(markings,{x:a.x+ux*i,y:a.y+uy*i},{x:a.x+ux*j,y:a.y+uy*j},color,.11);
-        for(const [from,to] of clippedIntervals(a,b,e,neighbors)){
+        for(const interval of clippedIntervals(a,b,e,neighbors)){
+            const from=Math.max(interval[0],startT),to=Math.min(interval[1],endT);if(to<=from)continue;
             if(style==='solid'){segment(from*length,to*length);continue;}
             for(let i=Math.floor(from*length/5)*5;i<to*length;i+=5){
                 const start=Math.max(i,from*length),end=Math.min(i+2.7,to*length);
@@ -203,6 +255,18 @@ async function boot(){
             line(markings,front,{x:front.x-ux*sgn*.55+uy*.36,y:front.y-uy*sgn*.55-ux*.36},0xd8e2eb,.14);
         }
     }
+    function edgeWithAux(e,side,neighbors){
+        const index=side==='left'?0:1,sgn=side==='left'?-1:1,half=roadWidth(e)/2,breaks=profileBreaks(e);
+        for(let i=0;i<breaks.length-1;i++){
+            const a=breaks[i],b=breaks[i+1],mid=(a+b)/2;
+            const active=totalAuxWidth(e,side,mid)>.01;
+            roadMarks(e,sgn*(half-.14),0xf1f5f9,active?'dashed':e.edges[index],neighbors,a,b);
+            if(active){
+                const x=roadPoint(e,a,sgn*(half+totalAuxWidth(e,side,a)-.14)),y=roadPoint(e,b,sgn*(half+totalAuxWidth(e,side,b)-.14));
+                if(len(x,y)>.001)for(const [lo,hi] of clippedIntervals(x,y,e,neighbors))line(markings,{x:x.x+(y.x-x.x)*lo,y:x.y+(y.y-x.y)*lo},{x:x.x+(y.x-x.x)*hi,y:x.y+(y.y-x.y)*hi},0xf1f5f9,.12);
+            }
+        }
+    }
     function roadFill(g,e,width,color){
         const d=len(e.a,e.b),nx=-(e.b.y-e.a.y)/d*width/2,ny=(e.b.x-e.a.x)/d*width/2;
         polygon(g,[{x:e.a.x+nx,y:e.a.y+ny},{x:e.b.x+nx,y:e.b.y+ny},{x:e.b.x-nx,y:e.b.y-ny},{x:e.a.x-nx,y:e.a.y-ny}],color);
@@ -216,7 +280,7 @@ async function boot(){
         for(let x=Math.floor(lo.x/step)*step;x<hi.x;x+=step)line(grid,{x,y:lo.y},{x,y:hi.y},0x324657,x===0?2/scale():1/scale(),.55);
         for(let y=Math.floor(lo.y/step)*step;y<hi.y;y+=step)line(grid,{x:lo.x,y},{x:hi.x,y},0x324657,y===0?2/scale():1/scale(),.55);
         const roadElements=sceneRoads().sort((a,b)=>(a.surfacePriority||0)-(b.surfacePriority||0));
-        for(const e of roadElements)if(e.sidewalk)roadFill(roads,e,roadWidth(e)+2,0x85939a);
+        for(const e of roadElements)if(e.sidewalk)polygon(roads,profilePoints(e,true,1),0x85939a);
         for(let i=0;i<roadElements.length;i++){
             const e=roadElements[i];
             for(let j=i+1;j<roadElements.length;j++){
@@ -224,11 +288,18 @@ async function boot(){
                 for(const a of [e.a,e.b])for(const b of [other.a,other.b])if(len(a,b)<.05)roads.circle((a.x+b.x)/2,(a.y+b.y)/2,Math.max(roadWidth(e),roadWidth(other))/2).fill(roadSurface(other).color);
             }
         }
-        for(const e of roadElements)roadFill(roads,e,roadWidth(e),roadSurface(e).color);
+        for(const e of roadElements){
+            if(e.shoulderLeft||e.shoulderRight)polygon(roads,profilePoints(e,true),0x656e75);
+            polygon(roads,profilePoints(e),roadSurface(e).color);
+        }
+        for(const e of scene.elements.filter(e=>e.kind==='median')){
+            polygon(roads,medianPoints(e),0x8c9690);
+            polygon(roads,medianPoints(e,.22),0x375941);
+        }
         for(const e of roadElements){
             const w=roadWidth(e);
-            roadMarks(e,-w/2+.14,0xf1f5f9,e.edges[0],roadElements);
-            roadMarks(e,w/2-.14,0xf1f5f9,e.edges[1],roadElements);
+            edgeWithAux(e,'left',roadElements);
+            edgeWithAux(e,'right',roadElements);
             for(let i=1;i<e.lanes;i++){
                 const offset=-w/2+i*e.laneWidth,style=e.dividers[i-1],color=e.directions[i-1]!==e.directions[i]?0xf5ce66:0xe2e8f0;
                 if(style==='double'||style==='solid_dashed'||style==='dashed_solid'){
@@ -240,7 +311,7 @@ async function boot(){
             label(e.name,{x:e.a.x+(e.b.x-e.a.x)*.25,y:e.a.y+(e.b.y-e.a.y)*.25});
         }
         for(const source of scene.elements){
-            if(source.kind==='road')continue;
+            if(source.kind==='road'||source.kind==='median')continue;
             let e=source;
             const body=simulation?.bodies.get(e.id);
             if(body)e={...e,a:{x:body.position.x/20,y:body.position.y/20},angle:body.angle*180/Math.PI};
@@ -267,9 +338,19 @@ async function boot(){
         }
         const current=selectedElement();
         if(current&&!simulation){
-            if(current.kind==='road'){roadLine(overlay,current,roadWidth(current)/2,0x38bdf8,.16);roadLine(overlay,current,-roadWidth(current)/2,0x38bdf8,.16);}
+            if(current.kind==='road'||current.kind==='median'){
+                const outline=current.kind==='road'?profilePoints(current,true):medianPoints(current);
+                for(let i=0;i<outline.length;i++)line(overlay,outline[i],outline[(i+1)%outline.length],0x38bdf8,.14);
+            }
             for(const p of current.b?[current.a,current.b]:[current.a])overlay.circle(p.x,p.y,Math.max(.6,8/scale())).stroke({color:0x38bdf8,width:2/scale()});
-            if(current.kind==='road'){label('A',current.a,0x7dd3fc);label('B',current.b,0x7dd3fc);}
+            if(current.kind==='road'){
+                label('A',current.a,0x7dd3fc);label('B',current.b,0x7dd3fc);
+                if(camera.zoom>=.45)for(const aux of current.aux){
+                    const t=(aux.start+aux.end)/200,offset=(aux.side==='left'?-1:1)*(roadWidth(current)/2+auxWidthAt(aux,t)/2);
+                    label(auxTypes[aux.type],roadPoint(current,t,offset),0x7dd3fc);
+                }
+            }
+            if(current.kind==='median')label(current.name,centerOf(current),0x7dd3fc);
         }
         if(pending&&hover&&len(pending,hover)>.1){line(overlay,pending,hover,0x7dd3fc,2/scale());label(len(pending,hover).toFixed(2)+' m',{x:(pending.x+hover.x)/2,y:(pending.y+hover.y)/2},0x7dd3fc);}
         $('ev-zoom').textContent=Math.round(camera.zoom*100)+'%';
@@ -293,6 +374,8 @@ async function boot(){
     function refresh(){
         $('ev-name').value=scene.name;
         $('ev-auto-join').checked=scene.autoJoin;
+        $('ev-reference-note').textContent=scene.referenceNote||'';
+        $('ev-reference-note').hidden=!scene.referenceNote;
         const current=selectedElement(),props=$('ev-properties'),list=$('ev-objects');
         props.replaceChildren();list.replaceChildren();
         $('ev-selection').textContent=current?kinds[current.kind]:'Sin selección';
@@ -313,6 +396,24 @@ async function boot(){
                 },{min:1,max:8,step:1});
                 field(props,'Ancho de carril (m)','number',current.laneWidth,v=>current.laneWidth=finite(v,current.laneWidth,2,5),{min:2,max:5,step:.1});
                 field(props,'Banquetas','checkbox',current.sidewalk,v=>current.sidewalk=v);
+                field(props,'Acotamiento izquierdo (m)','number',current.shoulderLeft,v=>current.shoulderLeft=finite(v,current.shoulderLeft,0,5),{min:0,max:5,step:.1});
+                field(props,'Acotamiento derecho (m)','number',current.shoulderRight,v=>current.shoulderRight=finite(v,current.shoulderRight,0,5),{min:0,max:5,step:.1});
+                const addAux=document.createElement('button');addAux.type='button';addAux.textContent='+ Carril auxiliar';addAux.disabled=current.aux.length>=4;
+                addAux.onclick=()=>{if(simulation||current.aux.length>=4)return;before();current.aux.push(normalizeAux({side:'right',type:'deceleration',start:10,end:45,width:3.2,taper:'start'}));changed();refresh();};
+                props.appendChild(addAux);
+                current.aux.forEach((aux,index)=>{
+                    const group=document.createElement('div');group.className='ev-aux-properties';
+                    const title=document.createElement('strong');title.textContent='Carril auxiliar '+(index+1);group.appendChild(title);
+                    dropdown(group,'Función',aux.type,auxTypes,v=>aux.type=v);
+                    dropdown(group,'Lado respecto de A → B',aux.side,{left:'Izquierdo',right:'Derecho'},v=>aux.side=v);
+                    field(group,'Inicio (% desde A)','number',aux.start,v=>aux.start=finite(v,aux.start,0,aux.end-1),{min:0,max:aux.end-1,step:1});
+                    field(group,'Fin (% desde A)','number',aux.end,v=>aux.end=finite(v,aux.end,aux.start+1,100),{min:aux.start+1,max:100,step:1});
+                    field(group,'Ancho (m)','number',aux.width,v=>aux.width=finite(v,aux.width,1.5,5),{min:1.5,max:5,step:.1});
+                    dropdown(group,'Transición de ancho',aux.taper,taperTypes,v=>aux.taper=v);
+                    field(group,'Longitud de transición (%)','number',aux.taperPct,v=>aux.taperPct=finite(v,aux.taperPct,5,50),{min:5,max:50,step:5});
+                    const remove=document.createElement('button');remove.type='button';remove.textContent='Quitar carril auxiliar';
+                    remove.onclick=()=>{if(simulation)return;before();current.aux.splice(index,1);changed();refresh();};group.appendChild(remove);props.appendChild(group);
+                });
                 dropdown(props,'Material de vía',surfaceType(current.surface),Object.fromEntries(Object.entries(surfaces).map(([key,value])=>[key,value.label])),v=>current.surface=v);
                 dropdown(props,'Pavimento en el encuentro',String(current.surfacePriority||0),{'0':'Normal','1':'Prioritario'},v=>current.surfacePriority=Number(v));
                 const joinButton=document.createElement('button');joinButton.type='button';joinButton.textContent='Conectar extremos';
@@ -325,6 +426,11 @@ async function boot(){
                 }
                 dropdown(props,'Borde izquierdo',current.edges[0],{solid:'Continuo',dashed:'Discontinuo',none:'Sin línea'},v=>current.edges[0]=v);
                 dropdown(props,'Borde derecho',current.edges[1],{solid:'Continuo',dashed:'Discontinuo',none:'Sin línea'},v=>current.edges[1]=v);
+            }
+            if(current.kind==='median'){
+                field(props,'Ancho de camellón (m)','number',current.width,v=>current.width=finite(v,current.width,.5,20),{min:.5,max:20,step:.1});
+                field(props,'Giro (°)','number',Math.round(roadAngle(current)*10)/10,v=>resizeRoad(current,len(current.a,current.b),finite(v,roadAngle(current),-360,360)),{min:-360,max:360,step:1});
+                field(props,'Longitud (m)','number',Math.round(len(current.a,current.b)*100)/100,v=>resizeRoad(current,finite(v,len(current.a,current.b),1,500),roadAngle(current)),{min:1,max:500,step:.5});
             }
             if(!current.b){
                 field(props,'Orientación (°)','number',current.angle,v=>current.angle=finite(v,current.angle,-360,360),{min:-360,max:360,step:1});
@@ -340,7 +446,7 @@ async function boot(){
         }
         draw();
     }
-    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.'};
+    const hints={select:'Selecciona y arrastra un elemento.',pan:'Arrastra para mover la vista.',road:'Marca el inicio y el final de la calle.',median:'Marca los extremos del camellón.',crosswalk:'Haz clic para colocar un paso peatonal.',sign:'Haz clic para colocar una señal.',car:'Haz clic para colocar un automóvil.',truck:'Haz clic para colocar una camioneta.',measure:'Marca dos puntos para medir.',note:'Haz clic para colocar una observación.'};
     function setTool(value){
         tool=value;pending=null;hover=null;
         for(const btn of root.querySelectorAll('[data-tool]'))btn.classList.toggle('active',btn.dataset.tool===value);
@@ -349,7 +455,11 @@ async function boot(){
     function hit(p){
         const list=[...scene.elements].reverse();
         return [...list.filter(e=>e.kind!=='road'),...list.filter(e=>e.kind==='road')].find(e=>{
-            if(e.b)return segmentDistance(p,e.a,e.b)<(e.kind==='road'?roadWidth(e)/2:.5);
+            if(e.kind==='road'){
+                const q=projectOnRoad(p,e),d=len(e.a,e.b),offset=(-(e.b.y-e.a.y)*(p.x-q.x)+(e.b.x-e.a.x)*(p.y-q.y))/d,side=offset<0?'left':'right';
+                return len(p,q)<roadWidth(e)/2+totalAuxWidth(e,side,q.t)+(side==='left'?e.shoulderLeft:e.shoulderRight);
+            }
+            if(e.b)return segmentDistance(p,e.a,e.b)<(e.kind==='median'?e.width/2:.5);
             const q=local(e,p);
             if(vehicleKinds.has(e.kind)){const d=dimension(e);return Math.abs(q.x)<d.l/2+.3&&Math.abs(q.y)<d.w/2+.3;}
             if(e.kind==='crosswalk')return Math.abs(q.x)<1.5&&Math.abs(q.y)<2.6;
@@ -365,6 +475,7 @@ async function boot(){
             roadOptions(Object.assign(e,{lanes:2,laneWidth:3.5,sidewalk:true,surface:'asphalt',surfacePriority:0}));
             if(scene.autoJoin)Object.assign(e,connectedRoadEnds(e,sceneRoads()));
         }
+        if(kind==='median')e.width=3;
         if(vehicleKinds.has(kind))e.moving=false;
         if(kind==='note')e.description='Nueva observación';
         scene.elements.push(e);selected=e.id;changed();refresh();
@@ -373,7 +484,7 @@ async function boot(){
         const p=toScreen(event),w=toWorld(p);
         if(tool==='pan'||event.button===1||event.button===2){drag={camera:true,p,x:camera.x,y:camera.y};app.canvas.setPointerCapture(event.pointerId);return;}
         if(simulation||event.button!==0)return;
-        if(tool==='road'||tool==='measure'){
+        if(tool==='road'||tool==='measure'||tool==='median'){
             const q=tool==='road'?snapConnection(snap(w),pending,null):snap(w);
             if(!pending){pending=q;hover=q;draw();return;}
             if(len(pending,q)<.25)return;
@@ -455,11 +566,34 @@ async function boot(){
             oblique:()=>[addRoad([-38,0],[38,0],2,'two_way','Calle principal'),addRoad([0,0],[23,30],2,'two_way','Entronque oblicuo')],
             avenue:()=>[addRoad([-46,-5],[46,-5],2,'backward','Avenida · calzada norte'),addRoad([-46,5],[46,5],2,'forward','Avenida · calzada sur'),addRoad([0,-33],[0,33],2,'two_way','Calle transversal')],
             mixed:()=>[addRoad([-38,0],[38,0],2,'two_way','Vía de asfalto','asphalt',1),addRoad([0,-32],[0,32],2,'two_way','Vía de concreto','concrete')],
-            cointzio:()=>[addRoad([-48,0],[48,0],2,'two_way','Morelia–Pátzcuaro · esquema','asphalt',1),addRoad([0,0],[28,34],2,'two_way','Av. Cointzio · por verificar','asphalt')]
+            cointzio:()=>{
+                const angle=-55*Math.PI/180;
+                const rotate=(s,t)=>[s*Math.cos(angle)-t*Math.sin(angle),s*Math.sin(angle)+t*Math.cos(angle)];
+                const r=(s1,t1,s2,t2,lanes,flow,label,extra={})=>roadOptions(Object.assign(addRoad(rotate(s1,t1),rotate(s2,t2),lanes,flow,label),extra));
+                const median=(s1,s2)=>{
+                    const a=rotate(s1,0),b=rotate(s2,0);
+                    return {id:uid(),kind:'median',name:'Camellón central',a:{x:c.x+a[0],y:c.y+a[1]},b:{x:c.x+b[0],y:c.y+b[1]},angle:0,width:7.4};
+                };
+                return [
+                    r(-50,-11.7,50,-11.7,2,'backward','Morelia → Pátzcuaro',{sidewalk:false,shoulderLeft:1.5,shoulderRight:.8,aux:[
+                        {side:'right',type:'deceleration',start:57,end:100,width:3.2,taper:'end',taperPct:40},
+                        {side:'right',type:'acceleration',start:0,end:43,width:3.2,taper:'start',taperPct:40}
+                    ]}),
+                    r(-50,11.7,50,11.7,2,'forward','Pátzcuaro → Morelia',{sidewalk:false,shoulderLeft:.8,shoulderRight:1.5,aux:[
+                        {side:'left',type:'deceleration',start:0,end:43,width:3.2,taper:'start',taperPct:40},
+                        {side:'left',type:'acceleration',start:57,end:100,width:3.2,taper:'end',taperPct:40}
+                    ]}),
+                    r(0,-11.7,0,11.7,2,'two_way','Apertura del camellón',{sidewalk:false,laneWidth:4.5,edges:['none','none'],dividers:['none']}),
+                    r(-42,-27,41,-27,2,'two_way','Av. 30 de Septiembre',{laneWidth:3.0}),
+                    r(0,-27,0,-11.7,2,'two_way','Acceso lateral poniente',{laneWidth:3.2,sidewalk:false}),
+                    r(0,11.7,0,38,2,'two_way','Monarca',{laneWidth:3.2}),
+                    median(-50,-5.5),median(5.5,50)
+                ];
+            }
         }[name]?.();
         if(!elements||scene.elements.length+elements.length>500){status('No se puede insertar el cruce.');return;}
-        before();scene.elements.push(...elements);selected=elements[0].id;setTool('select');changed();refresh();$('ev-center').click();
-        if(name==='cointzio')status('Cointzio: esquema preliminar; geometría, carriles y materiales no verificados.');
+        before();scene.elements.push(...elements);if(name==='cointzio')scene.referenceNote='Cointzio: geometría interpretada de la captura aportada. Orientación, anchos y longitudes aproximados; no es un levantamiento pericial.';selected=elements[0].id;setTool('select');changed();refresh();$('ev-center').click();
+        if(name==='cointzio')status('Cointzio · reconstrucción aproximada según captura; medidas no levantadas en campo.');
     }
     $('ev-preset-insert').onclick=()=>insertPreset($('ev-preset-list').value);
     $('ev-regional-insert').onclick=()=>insertPreset($('ev-regional-list').value);
@@ -472,7 +606,7 @@ async function boot(){
         const elements=scene.elements.filter(e=>infrastructure.has(e.kind));
         if(!elements.length){status('Agrega infraestructura primero.');return;}
         const name=prompt('Nombre del escenario vial:',scene.name)?.trim().slice(0,100);if(!name)return;
-        const preset={version:1,name,elements:clone(elements)};
+        const preset={version:1,name,referenceNote:scene.referenceNote||'',elements:clone(elements)};
         try{const next=[...templates,preset].slice(-50);localStorage.setItem(storageKey+'.templates',JSON.stringify(next));templates=next;refreshTemplates();status('Escenario guardado en biblioteca local.');}catch{status('No hay espacio para guardar el escenario.');}
     };
     $('ev-template-insert').onclick=()=>{
@@ -481,7 +615,7 @@ async function boot(){
             const data=clean(templates[Number($('ev-template-list').value)]),elements=data.elements.filter(e=>infrastructure.has(e.kind));
             if(!elements.length||scene.elements.length+elements.length>500)throw Error('No se puede insertar el escenario.');
             const centers=elements.map(centerOf),cx=centers.reduce((sum,p)=>sum+p.x,0)/centers.length,cy=centers.reduce((sum,p)=>sum+p.y,0)/centers.length,at=toWorld(centerScreen());
-            before();scene.elements.push(...elements.map(e=>translated(e,at.x-cx,at.y-cy)));selected=null;changed();refresh();
+            before();scene.elements.push(...elements.map(e=>translated(e,at.x-cx,at.y-cy)));if(data.referenceNote)scene.referenceNote=data.referenceNote;selected=null;changed();refresh();
         }catch(error){status(error.message);}
     };
     function resetPhysics(){
@@ -530,5 +664,6 @@ async function boot(){
 }
 
 boot().catch(error=>{console.error(error);const status=$('ev-status');if(status)status.textContent='Error al iniciar el editor: '+(error?.message||'Error desconocido');});
+
 
 

@@ -37,12 +37,13 @@ const vec=()=>({set(){}});
 class Container{constructor(){this.children=[];this.position=vec();this.scale=vec()}addChild(...x){this.children.push(...x)}removeChildren(){return this.children.splice(0)}}
 class Graphics{clear(){return this}poly(){return this}fill(){return this}moveTo(){return this}lineTo(){return this}stroke(){return this}circle(){return this}}
 class Text{constructor(){this.anchor=vec();this.scale=vec();this.position=vec()}destroy(){}}
-let canvas,tick;
-class Application{constructor(){this.screen={width:1000,height:650};this.canvas=canvas=new El();this.stage=new Container();this.ticker={add:f=>tick=f}}async init(){}resize(){}}
+let canvas,tick,downloaded;
+class Rectangle{constructor(x,y,width,height){Object.assign(this,{x,y,width,height})}}
+class Application{constructor(){this.screen={width:1000,height:650};this.canvas=canvas=new El();this.stage=new Container();this.ticker={add:f=>tick=f};this.renderer={extract:{base64:async()=> 'data:image/png;base64,iVBORw0KGgo='}}}async init(){}resize(){}}
 class Option{constructor(name,value){this.textContent=name;this.value=value}}
 const input=(name,value,checked=false)=>{ids[name].value=value;ids[name].checked=checked};
 input('ev-align-vehicle','',true);input('ev-vehicle-category','');input('ev-vehicle-search','');input('ev-route-time','1');input('ev-route-angle','0');
-const context={...catalog,...trajectory,drawThumbnail(){},document:doc,window:{addEventListener(){},devicePixelRatio:1},localStorage,Application,Container,Graphics,Text,Option,Math,Matter:{},requestAnimationFrame:f=>f(),console,confirm:()=>true,globalThis:{crypto:{randomUUID:()=>Math.random().toString(36).slice(2)}}};
+const context={...catalog,...trajectory,drawThumbnail(){},document:doc,window:{addEventListener(){},devicePixelRatio:1},localStorage,Application,Container,Graphics,Text,Option,Rectangle,Math,Matter:{},Blob,URL:{createObjectURL:blob=>{downloaded=blob;return 'blob:test'},revokeObjectURL(){}},setTimeout:f=>f(),requestAnimationFrame:f=>f(),console,confirm:()=>true,globalThis:{crypto:{randomUUID:()=>Math.random().toString(36).slice(2)}}};
 const code=source.slice(source.indexOf('const $ ='),source.lastIndexOf('boot().catch'))+'boot()';
 await vm.runInNewContext(code,context);
 const clickPoint=(x,y)=>{canvas.events.pointerdown({clientX:x,clientY:y,button:0,pointerId:1});canvas.events.pointerup({})};
@@ -168,6 +169,24 @@ assert.equal(rotated.headingMode,'recorded');assert.equal(rotated.route[0].angle
 ids['ev-route-play'].click();assert.equal(ids['ev-preview-mode'].hidden,false);
 ids['ev-edit-preview'].click();assert.equal(ids['ev-preview-mode'].hidden,true);
 console.log('Verified initial angle buttons, independent drag handle, saved heading mode, per-pose angle edit, route preservation and preview exit.');
+
+ids['ev-north-angle'].value='0';ids['ev-north-angle'].onchange();ids['ev-save'].click();
+let audited=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(audited.northAngle,0);
+ids['ev-undo'].click();ids['ev-save'].click();
+assert.equal(JSON.parse(storage.get('sv.editor-vial.v1.123')).northAngle,null);
+ids['ev-redo'].click();ids['ev-save'].click();
+audited=JSON.parse(storage.get('sv.editor-vial.v1.123'));assert.equal(audited.northAngle,0);
+assert(ids['ev-scene-review'].children.length>=3);
+const reportBuilder=vm.runInNewContext(core+'\nbuildReviewReport',{...context});
+const report=reportBuilder({...audited,name:'<script>malicioso</script>'},'data:image/png;base64,iVBORw0KGgo=','Vista de prueba');
+assert(!report.includes('<script>'));assert(report.includes('&lt;script&gt;'));
+assert(report.includes('Contactos documentados'));assert(report.includes('data:image/png;base64,'));
+assert(!reportBuilder(audited,'javascript:alert(1)','Vista').includes('javascript:'));
+await ids['ev-report'].click();
+assert(downloaded instanceof Blob);assert.equal(downloaded.type,'text/html;charset=utf-8');
+const html=await downloaded.text();assert(html.includes('Croquis'));assert(html.includes('data:image/png;base64,'));
+console.log('Verified scene review, north reference persistence, undo and redo, report HTML escaping, and image-report download flow with renderer stubs.');
 
 {
 const {headingModeFor,positionAt,normalizeHeading}=trajectory;

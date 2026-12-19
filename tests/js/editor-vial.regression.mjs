@@ -43,7 +43,8 @@ class Application{constructor(){this.screen={width:1000,height:650};this.canvas=
 class Option{constructor(name,value){this.textContent=name;this.value=value}}
 const input=(name,value,checked=false)=>{ids[name].value=value;ids[name].checked=checked};
 input('ev-align-vehicle','',true);input('ev-vehicle-category','');input('ev-vehicle-search','');input('ev-route-time','1');input('ev-route-angle','0');
-const context={...catalog,...trajectory,drawThumbnail(){},document:doc,window:{addEventListener(){},devicePixelRatio:1},localStorage,Application,Container,Graphics,Text,Option,Rectangle,Math,Matter:{},Blob,URL:{createObjectURL:blob=>{downloaded=blob;return 'blob:test'},revokeObjectURL(){}},setTimeout:f=>f(),requestAnimationFrame:f=>f(),console,confirm:()=>true,globalThis:{crypto:{randomUUID:()=>Math.random().toString(36).slice(2)}}};
+const Matter=await import(process.env.MATTER_TEST_PATH||'matter-js').then(m=>m.default);
+const context={...catalog,...trajectory,drawThumbnail(){},document:doc,window:{addEventListener(){},devicePixelRatio:1},localStorage,Application,Container,Graphics,Text,Option,Rectangle,Math,Matter,Blob,URL:{createObjectURL:blob=>{downloaded=blob;return 'blob:test'},revokeObjectURL(){}},setTimeout:f=>f(),requestAnimationFrame:f=>f(),console,confirm:()=>true,globalThis:{crypto:{randomUUID:()=>Math.random().toString(36).slice(2)}}};
 const code=source.slice(source.indexOf('const $ ='),source.lastIndexOf('boot().catch'))+'boot()';
 await vm.runInNewContext(code,context);
 const clickPoint=(x,y)=>{canvas.events.pointerdown({clientX:x,clientY:y,button:0,pointerId:1});canvas.events.pointerup({})};
@@ -210,3 +211,71 @@ assert.deepEqual(positionAt(fixture,1.5).a,{x:4,y:2});
 console.log('Verified straight and angled visual segments, continuous transitions, shortest angle wrap, recorded angles, reverse orientation, stationary segments, migration, and unmodified position interpolation.');
 
 }
+
+{
+ const v={id:'a',a:{x:0,y:0},angle:0,driveSpeed:36,route:[{x:12,y:0,time:1,angle:0},{x:12,y:3,time:2,angle:90},{x:12,y:25,time:3,angle:90}]};
+ const path=trajectory.motionPlans([v]).get(v.id);
+ assert(path.length<37&&path.length>34);
+ for(let i=1;i<path.duration*100;i++){
+  const a=path.pose((i-1)/100),b=path.pose(i/100);
+  assert(Math.abs(Math.hypot(b.a.x-a.a.x,b.a.y-a.a.y)-.1)<.001);
+  assert(Math.abs(trajectory.normalizeHeading(b.angle-a.angle))<10);
+ }
+ assert.equal(trajectory.motionPlans([{...v,driveSpeed:72}]).get(v.id).duration,path.duration/2);
+ assert.equal(trajectory.motionPlans([{...v,driveSpeed:0}]).get(v.id).duration,0);
+ assert.equal(trajectory.motionPlans([{...v,driveSpeed:null}]).get(v.id).duration,3);
+ const pair=trajectory.motionPlans([v,{...v,id:'b',a:{x:20,y:-5},driveSpeed:18}],{a:{x:20,y:0},participantIds:['a','b']});
+ assert.equal(pair.get('b').delay,1);
+ assert.deepEqual(pair.get('a').pose(2).a,pair.get('b').pose(2).a);
+ console.log('Curves, constant distance per tick, speed changes, stopped vehicles, source timing and paired arrival passed.');
+}
+ids['ev-new'].click();
+const place=(x,y,speed)=>{
+ tools.find(x=>x.dataset.tool==='car').click();clickPoint(x,y);
+ input('ev-drive-speed',String(speed));ids['ev-drive-speed'].onchange();
+};
+place(200,325,36);place(800,325,36);
+ids['ev-aim'].click();clickPoint(500,325);
+ids['ev-save'].click();
+const staged=JSON.parse(storage.get('sv.editor-vial.v1.123'));
+assert.equal(staged.elements[2].proposal,true);
+assert.equal(staged.elements[0].driveSpeed,36);
+assert.equal(staged.elements[1].driveSpeed,36);
+assert.equal(staged.elements[0].route.length,0);
+assert(Number(ids['ev-timeline'].max)>1);
+ids['ev-timeline'].value=ids['ev-timeline'].max;ids['ev-timeline'].oninput();
+assert.equal(ids['ev-response'].hidden,false);
+const stop=Number(ids['ev-timeline'].value);
+assert(stop>0&&stop<Number(ids['ev-timeline'].max));
+ids['ev-timeline'].value='0';ids['ev-timeline'].oninput();
+ids['ev-play'].click();
+for(let n=0;n<60;n++)tick({deltaMS:50});
+assert(Math.abs(Number(ids['ev-timeline'].value)-stop)<.00001);
+let engine;
+const update=Matter.Engine.update;
+Matter.Engine.update=(e,dt)=>{engine=e;return update(e,dt)};
+ids['ev-response'].click();
+tick({deltaMS:50});
+const [left,right]=engine.world.bodies;
+assert(Math.abs(left.velocity.x)<1&&Math.abs(right.velocity.x)<1);
+for(let n=0;n<100;n++)tick({deltaMS:50});
+assert(left.position.x<right.position.x);
+Matter.Engine.update=update;
+ids['ev-reset'].click();
+ids['ev-auto'].click();assert.equal(ids['ev-play'].disabled,true);
+ids['ev-undo'].click();assert.equal(ids['ev-play'].disabled,false);
+console.log('Paired routes, seek clamp, replay, Matter.js head-on response, restoration and undo passed.');
+ids['ev-new'].click();
+ids['ev-demo-cointzio'].click();
+assert.equal(ids['ev-demo-cointzio'].hidden,true);
+ids['ev-play'].click();
+for(let n=0;n<80;n++)tick({deltaMS:50});
+assert.equal(ids['ev-response'].hidden,false);
+const lateralTime=Number(ids['ev-timeline'].value);
+assert(lateralTime>2&&lateralTime<2.86);
+let collisions=0;
+Matter.Engine.update=(e,dt)=>{const result=update(e,dt);collisions+=e.pairs.collisionStart.length;return result};
+ids['ev-response'].click();tick({deltaMS:100});
+assert(collisions>0);
+Matter.Engine.update=update;
+console.log('Cointzio demo reached lateral contact at '+lateralTime.toFixed(3)+' s and triggered Matter.js collision.');

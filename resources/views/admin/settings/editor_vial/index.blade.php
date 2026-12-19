@@ -39,8 +39,10 @@
             <label class="ev-auto-join"><input id="ev-align-vehicle" type="checkbox" checked> Orientar a la vía</label>
             <button class="ev-tool" type="button" data-tool="car"><i class="fas fa-car"></i> Añadir automóvil</button>
             <button class="ev-tool" type="button" data-tool="truck"><i class="fas fa-truck-pickup"></i> Añadir camioneta</button>
+            <button class="ev-tool" type="button" data-tool="train"><i class="fas fa-train"></i> Añadir tren</button>
             <h3>Infraestructura</h3>
             <button class="ev-tool" type="button" data-tool="road"><i class="fas fa-road"></i> Dibujar calle</button>
+            <button class="ev-tool" type="button" data-tool="rail"><i class="fas fa-train"></i> Dibujar vía férrea</button>
             <label class="ev-auto-join"><input id="ev-auto-join" type="checkbox" checked> Unión automática</label>
             <button class="ev-tool" type="button" data-tool="median"><i class="fas fa-tree"></i> Dibujar camellón</button>
             <button class="ev-tool" type="button" data-tool="junction"><i class="fas fa-road"></i> Área de unión</button>

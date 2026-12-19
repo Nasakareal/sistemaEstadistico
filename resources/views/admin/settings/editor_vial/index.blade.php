@@ -39,9 +39,17 @@
             <button class="ev-tool" type="button" data-tool="median"><i class="fas fa-tree"></i> Dibujar camellón</button>
             <button class="ev-tool" type="button" data-tool="crosswalk"><i class="fas fa-bars"></i> Paso peatonal</button>
             <button class="ev-tool" type="button" data-tool="sign"><i class="fas fa-exclamation-triangle"></i> Señal</button>
+            <h3>Entorno construido</h3>
+            <select id="ev-building-type" aria-label="Tipo de edificación"></select>
+            <button id="ev-place-building" type="button"><i class="fas fa-house"></i> Colocar edificación</button>
             <h3>Participantes</h3>
-            <button class="ev-tool" type="button" data-tool="car"><i class="fas fa-car"></i> Automóvil</button>
-            <button class="ev-tool" type="button" data-tool="truck"><i class="fas fa-truck-pickup"></i> Camioneta</button>
+            <label class="ev-auto-join"><input id="ev-align-vehicle" type="checkbox" checked> Orientar a la vía</label>
+            <button class="ev-tool" type="button" data-tool="car"><i class="fas fa-car"></i> Sedán rápido</button>
+            <button class="ev-tool" type="button" data-tool="truck"><i class="fas fa-truck-pickup"></i> Pickup rápida</button>
+            <h3>Catálogo de vehículos <small id="ev-vehicle-count"></small></h3>
+            <select id="ev-vehicle-category" aria-label="Categoría de vehículo"><option value="">Todas las categorías</option></select>
+            <input id="ev-vehicle-search" type="search" placeholder="Buscar modelo" aria-label="Buscar vehículo">
+            <div id="ev-vehicle-catalog" role="group" aria-label="Modelos de vehículos"></div>
             <h3>Auditoría</h3>
             <button class="ev-tool" type="button" data-tool="measure"><i class="fas fa-ruler"></i> Medición</button>
             <button class="ev-tool" type="button" data-tool="note"><i class="fas fa-sticky-note"></i> Observación</button>

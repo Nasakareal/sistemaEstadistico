@@ -197,3 +197,18 @@ body.ev-editor-fullscreen{overflow:hidden!important}
 .ev-review-ok{color:#98e0ba}
 .ev-review-pending{color:#f1d29b}
 #editor-vial #ev-report{border-color:#5593a8;background:#204353;font-weight:600}
+
+#ev-aim,#ev-demo-cointzio{width:100%;min-height:48px;margin:0 0 8px;border:1px solid #327f78;border-radius:7px;background:#164a45;color:#f4fffc;font-size:15px;font-weight:750}
+#ev-aim:hover,#ev-demo-cointzio:hover{background:#1d655e}
+#ev-plan-summary{padding:11px 12px;border:1px solid #355267;border-radius:7px;background:#111c25;color:#cce4ef;line-height:1.5;font-size:13px}
+#ev-drive-speed{font-size:23px!important;font-weight:800;background:#101b25!important;border-color:#458aa4!important}
+#ev-drive-speed:focus{outline:3px solid #39b8d8}
+#ev-route-panel section:has(#ev-drive-speed){margin:10px 0;padding:12px;border:1px solid #3b687c!important;border-radius:8px;background:#101d27!important}
+#ev-route-panel section:has(#ev-drive-speed)>div{display:grid!important;grid-template-columns:1fr 1fr 1fr;gap:7px!important}
+#ev-route-panel section:has(#ev-drive-speed) button{min-height:40px}
+#ev-rate{min-height:40px;border:1px solid var(--ev-border);border-radius:6px;background:#1c2a37;color:var(--ev-text);padding:7px}
+#ev-response{min-height:46px;background:#8b342b!important;color:white!important;font-weight:800}
+#ev-response[hidden]{display:none!important}
+#ev-contact-record>#ev-auto{width:100%;min-height:46px;margin:8px 0;background:#12574f;color:#fff;font-weight:750}
+#ev-contact-record>p:first-of-type{line-height:1.5}
+@media(max-width:1100px){#ev-plan-summary{font-size:12px}#ev-rate{width:100%!important}}

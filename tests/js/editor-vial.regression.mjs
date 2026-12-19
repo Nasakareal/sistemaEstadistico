@@ -279,3 +279,11 @@ ids['ev-response'].click();tick({deltaMS:100});
 assert(collisions>0);
 Matter.Engine.update=update;
 console.log('Cointzio demo reached lateral contact at '+lateralTime.toFixed(3)+' s and triggered Matter.js collision.');
+{
+ const train={id:'tr',kind:'train',a:{x:0,y:0},angle:0,direction:'reverse',driveSpeed:36,wagons:4,wagonLength:12,headingMode:'track',route:[{x:10,y:0,time:1,angle:0}]};
+ const plan=trajectory.motionPlans([train]).get(train.id);
+ assert.equal(plan.speed,36);
+ assert.equal(plan.length,10);
+ assert(Math.abs(trajectory.normalizeHeading(plan.pose(.5).angle-180))<.1);
+ console.log('Train reverse heading, speed and wagon route footprint passed.');
+}

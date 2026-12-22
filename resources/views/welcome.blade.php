@@ -519,6 +519,10 @@
                     <i class="fab fa-huawei"></i> Huawei APK
                 </a>
 
+                <a class="btn" href="{{ route('michoacan_al_volante') }}">
+                    <i class="fas fa-car-side"></i> Michoacán al Volante
+                </a>
+
                 <a class="btn btn-primary" href="{{ route('login') }}">
                     Iniciar Sesión
                 </a>
@@ -544,7 +548,7 @@
             </p>
 
             <div class="hero-actions">
-              <a class="btn btn-primary" href="{{ route('michoacan_al_volante') }}">Simular examen de manejo</a>
+              <a class="btn btn-primary" href="{{ route('michoacan_al_volante') }}">Michoacán al Volante · Practicar</a>
               <a class="btn btn-primary" href="{{ route('login') }}">Entrar al sistema</a>
               <a class="btn" href="{{ url('/apoyo') }}">Ver servicios</a>
               <a class="btn" href="https://www.tiktok.com/@sseguridadmich" target="_blank" rel="noopener">TikTok oficial</a>

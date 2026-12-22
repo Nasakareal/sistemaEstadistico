@@ -1,0 +1,197 @@
+GUIONES DE AUDIO M4A — SIMULACRO VERTICAL “MICHOACÁN AL VOLANTE”
+================================================================
+
+CARPETA DE ENTREGA
+public/michoacan-al-volante-assets/audio/
+
+FORMATO
+- Exportar todas las narraciones como M4A.
+- Voz clara, amable y dinámica; ritmo natural, estilo video corto.
+- No agregar música dentro de las narraciones.
+- Dejar aproximadamente 0.3 segundos de silencio al inicio y al final.
+- Los nombres deben respetarse exactamente, en minúsculas y sin espacios.
+
+MÚSICA AMBIENTAL
+Archivo: simulacro_music.mp3
+Contenido: pista instrumental en bucle, moderna y enérgica, sin voz.
+Recomendación: duración de 60 a 120 segundos y final apto para repetirse sin salto.
+
+IMPORTANTE
+Cada track debe leer la pregunta y sus opciones. No debe revelar la respuesta correcta.
+El sistema baja la música y reproduce estos archivos al mostrar cada pregunta.
+
+
+================================================================
+AUTOMOVILISTA
+================================================================
+
+Archivo: automovilista_track01.m4a
+Speech: Pregunta 1. Al llegar a una señal octagonal roja con ALTO, ¿qué corresponde? Opción A: Detenerse por completo y verificar antes de continuar. Opción B: Reducir ligeramente la velocidad. Opción C: Tocar el claxon y cruzar. Opción D: Pasar si no hay autos enfrente.
+
+Archivo: automovilista_track02.m4a
+Speech: Pregunta 2. ¿Qué indica una señal de CEDA EL PASO? Opción A: Acelerar para incorporarte. Opción B: Estacionarte junto a la señal. Opción C: Circular siempre sin detenerte. Opción D: Dar prioridad al tránsito indicado y detenerse si hace falta.
+
+Archivo: automovilista_track03.m4a
+Speech: Pregunta 3. Una señal preventiva amarilla advierte de una curva pronunciada. ¿Qué anticipas? Opción A: Frenar solamente dentro de la curva. Opción B: Cambiar de carril sin mirar. Opción C: Reducir velocidad antes de la curva y ajustar tu trayectoria. Opción D: Acelerar para terminar rápido.
+
+Archivo: automovilista_track04.m4a
+Speech: Pregunta 4. ¿Qué significa la luz roja fija del semáforo? Opción A: Seguir si alguien toca el claxon. Opción B: Detenerse antes de la línea de alto o cruce. Opción C: Pasar solamente por el carril izquierdo. Opción D: Avanzar si no se ve tráfico.
+
+Archivo: automovilista_track05.m4a
+Speech: Pregunta 5. La luz amarilla fija aparece cuando te aproximas al cruce. ¿Qué haces? Opción A: Detenerte si puedes hacerlo sin generar un riesgo. Opción B: Acelerar para ganarle al rojo. Opción C: Frenar violentamente en cualquier caso. Opción D: Mantener velocidad sin observar.
+
+Archivo: automovilista_track06.m4a
+Speech: Pregunta 6. Una señal circular restrictiva indica que está prohibido estacionar. ¿Qué implica? Opción A: Estacionarte cinco minutos. Opción B: Subir a la banqueta. Opción C: Estacionarte con intermitentes. Opción D: Buscar un lugar permitido sin obstruir la zona.
+
+Archivo: automovilista_track07.m4a
+Speech: Pregunta 7. Hay una línea longitudinal continua entre sentidos opuestos. ¿Qué conducta es prudente? Opción A: Rebasar si el vehículo va despacio. Opción B: Cruzar la línea solo con luces altas. Opción C: No invadir el sentido contrario para rebasar. Opción D: Usar el acotamiento para adelantar.
+
+Archivo: automovilista_track08.m4a
+Speech: Pregunta 8. Una señal preventiva anuncia cruce de peatones. ¿Qué cambias? Opción A: Tocar claxon hasta que se despeje. Opción B: Disminuir velocidad y vigilar las orillas del camino. Opción C: Fijar la mirada solo en el semáforo. Opción D: Acelerar antes de que lleguen peatones.
+
+Archivo: automovilista_track09.m4a
+Speech: Pregunta 9. Ves señalamientos temporales y conos por obras. ¿Qué debes hacer? Opción A: Obedecer el canalizado y reducir velocidad con anticipación. Opción B: Mantener la ruta aunque haya barreras. Opción C: Rebasar a los trabajadores. Opción D: Ignorar señales que parezcan provisionales.
+
+Archivo: automovilista_track10.m4a
+Speech: Pregunta 10. ¿Qué te comunica una señal de límite máximo de velocidad? Opción A: La velocidad mínima obligatoria. Opción B: Una recomendación sin efecto. Opción C: La velocidad que debes mantener bajo lluvia. Opción D: La velocidad que no debes exceder, aunque a veces debas ir más lento.
+
+
+================================================================
+CHOFER
+================================================================
+
+Archivo: chofer_track01.m4a
+Speech: Pregunta 1. La luz verde está encendida, pero el cruce sigue bloqueado. ¿Qué debes hacer? Opción A: Avanzar porque tienes verde. Opción B: Esperar antes de entrar para no quedar detenido en la intersección. Opción C: Tocar claxon sin parar. Opción D: Detenerte sobre el paso peatonal.
+
+Archivo: chofer_track02.m4a
+Speech: Pregunta 2. Quieres girar a la izquierda y viene un vehículo de frente. ¿Qué es prudente? Opción A: Evaluar el flujo y girar solo con espacio suficiente y preferencia resuelta. Opción B: Cruzar delante de él sin calcular. Opción C: Frenar dentro del carril contrario. Opción D: Esperar con el volante ya girado invadiendo.
+
+Archivo: chofer_track03.m4a
+Speech: Pregunta 3. Una bicicleta circula recto a tu derecha y vas a girar. ¿Qué haces? Opción A: Giras primero porque tienes motor. Opción B: Usas claxon como sustituto de mirar. Opción C: Te acercas para obligarla a parar. Opción D: Compruebas su posición y esperas a que pase sin cortarle la trayectoria.
+
+Archivo: chofer_track04.m4a
+Speech: Pregunta 4. Un vehículo de emergencia con luces y sirena se aproxima al cruce. ¿Cómo actúas? Opción A: Lo sigues para llegar más rápido. Opción B: Bloqueas el cruce hasta que te vea. Opción C: Facilitas el paso con una maniobra segura y predecible. Opción D: Aceleras para ganarle.
+
+Archivo: chofer_track05.m4a
+Speech: Pregunta 5. Una persona ya inició el cruce por la zona peatonal. ¿Qué procede? Opción A: Pasar por detrás muy cerca. Opción B: Pedirle que retroceda. Opción C: Detenerte y dejarla terminar con seguridad. Opción D: Acelerar antes de que llegue a tu carril.
+
+Archivo: chofer_track06.m4a
+Speech: Pregunta 6. Ves un balón rodar desde autos estacionados. ¿Qué debes anticipar? Opción A: Que siempre se trata de un juguete abandonado. Opción B: Que alguien puede salir detrás del balón y debes reducir. Opción C: Que puedes continuar a la misma velocidad. Opción D: Que el balón indica un carril libre.
+
+Archivo: chofer_track07.m4a
+Speech: Pregunta 7. Un ciclista pasa junto a una fila de automóviles estacionados. ¿Qué peligro adviertes? Opción A: Una puerta que puede abrirse hacia su trayectoria. Opción B: Que los autos están apagados. Opción C: Que la bicicleta no necesita espacio. Opción D: Que el ciclista puede subir a la banqueta.
+
+Archivo: chofer_track08.m4a
+Speech: Pregunta 8. Una persona con bastón blanco se aproxima al cruce. ¿Qué haces? Opción A: Usas claxon constantemente. Opción B: Pasas muy pegado para no esperar. Opción C: Le indicas que corra. Opción D: Cedes espacio, evitas presionarla y mantienes la trayectoria libre.
+
+Archivo: chofer_track09.m4a
+Speech: Pregunta 9. Al rebasar a una persona ciclista, ¿qué es fundamental? Opción A: Pasar rozando el manubrio. Opción B: Acelerar mientras la alcanzas. Opción C: Reducir velocidad y dejar separación lateral suficiente. Opción D: Obligarla a ir al borde del pavimento.
+
+Archivo: chofer_track10.m4a
+Speech: Pregunta 10. Una niña está a punto de cruzar desde una esquina. ¿Qué anticipas? Opción A: Que siempre esperará inmóvil. Opción B: Que podría cambiar de dirección sin prever la velocidad del tráfico. Opción C: Que los adultos cruzarán antes. Opción D: Que basta con tocar el claxon.
+
+
+================================================================
+MOTOCICLISTA
+================================================================
+
+Archivo: motociclista_track01.m4a
+Speech: Pregunta 1. Antes de una curva en motocicleta, ¿qué conviene? Opción A: Frenar bruscamente con la moto inclinada. Opción B: Acelerar sin mirar. Opción C: Cambiar de carril dentro de la curva. Opción D: Ajustar velocidad antes de entrar y mirar hacia la salida.
+
+Archivo: motociclista_track02.m4a
+Speech: Pregunta 2. ¿En qué situación necesitas mayor distancia para frenar en moto? Opción A: Pavimento seco y limpio. Opción B: Moto detenida sin motor. Opción C: Pavimento mojado o con grava suelta. Opción D: Estacionamiento vacío.
+
+Archivo: motociclista_track03.m4a
+Speech: Pregunta 3. ¿Quién debe usar casco en una motocicleta con acompañante? Opción A: Solo quien conduce. Opción B: Tanto quien conduce como quien acompaña. Opción C: Solo la persona más joven. Opción D: Nadie si la distancia es corta.
+
+Archivo: motociclista_track04.m4a
+Speech: Pregunta 4. ¿Qué aumenta la visibilidad de una motocicleta ante otros conductores? Opción A: Luces operativas, ropa visible y maniobras predecibles. Opción B: Circular sin iluminación. Opción C: Permanecer en puntos ciegos. Opción D: Cambiar de trayectoria de repente.
+
+Archivo: motociclista_track05.m4a
+Speech: Pregunta 5. Un conductor de auto abre una puerta hacia el carril donde viene una moto. ¿Qué riesgo existe? Opción A: Ninguno si la moto es pequeña. Opción B: Que el auto se mueva automáticamente. Opción C: Que la moto pueda atravesarla. Opción D: Colisión contra la puerta o maniobra evasiva brusca.
+
+Archivo: motociclista_track06.m4a
+Speech: Pregunta 6. Al llevar una carga en motocicleta, ¿qué es esencial? Opción A: Dejarla colgando de un lado. Opción B: Colocarla frente a los ojos. Opción C: Sujetarla sin afectar equilibrio, luces ni control. Opción D: Que la persona acompañante la sostenga con una mano.
+
+Archivo: motociclista_track07.m4a
+Speech: Pregunta 7. Una motocicleta se acerca entre vehículos detenidos. ¿Qué debe hacer quien gira? Opción A: Girar sin señalizar. Opción B: Verificar espejos y punto ciego antes de invadir el espacio. Opción C: Cerrar el espacio deliberadamente. Opción D: Confiar en que la moto siempre se detendrá.
+
+Archivo: motociclista_track08.m4a
+Speech: Pregunta 8. ¿Por qué no debes circular pegado a otro vehículo en moto? Opción A: Porque reduces visibilidad y margen de reacción. Opción B: Porque gastas más combustible siempre. Opción C: Porque mejora la frenada. Opción D: Porque se prohíben todos los viajes cortos.
+
+Archivo: motociclista_track09.m4a
+Speech: Pregunta 9. El límite de velocidad marca 50 km/h, pero llueve fuerte. ¿Qué haces? Opción A: Circulas a una velocidad menor y adecuada a la visibilidad y adherencia. Opción B: Te mantienes exactamente a 50 km/h. Opción C: Aceleras para salir de la lluvia. Opción D: Frenas solo al llegar al cruce.
+
+Archivo: motociclista_track10.m4a
+Speech: Pregunta 10. ¿Qué te proporciona mantener distancia respecto al vehículo delantero? Opción A: Permiso para mirar el teléfono. Opción B: Mejor recepción de radio. Opción C: Garantía de no usar frenos. Opción D: Tiempo para reaccionar y espacio para detenerte.
+
+
+================================================================
+SERVICIO PÚBLICO
+================================================================
+
+Archivo: servicio_publico_track01.m4a
+Speech: Pregunta 1. Empieza una lluvia intensa. ¿Qué ajustas primero? Opción A: Aceleras para salir del aguacero. Opción B: Reduces velocidad, enciendes iluminación adecuada y aumentas distancia. Opción C: Usas solo luces altas. Opción D: Frenas a fondo en cada charco.
+
+Archivo: servicio_publico_track02.m4a
+Speech: Pregunta 2. De noche un vehículo de frente se aproxima. ¿Cómo usas las luces? Opción A: Cambias de altas a bajas para evitar deslumbrar. Opción B: Mantienes altas siempre. Opción C: Apagas todas las luces. Opción D: Enciendes intermitentes sin razón.
+
+Archivo: servicio_publico_track03.m4a
+Speech: Pregunta 3. Hay niebla densa en carretera. ¿Qué es más seguro? Opción A: Acelerar para salir de la niebla. Opción B: Encender altas para ver más lejos siempre. Opción C: Seguir solo las luces traseras muy de cerca. Opción D: Reducir, aumentar distancia y usar luces adecuadas.
+
+Archivo: servicio_publico_track04.m4a
+Speech: Pregunta 4. ¿Qué puede pasar al atravesar agua acumulada a velocidad? Opción A: Aumentar la adherencia. Opción B: Mejorar el frenado. Opción C: Perder contacto efectivo con el pavimento y dirección. Opción D: Secar inmediatamente los neumáticos.
+
+Archivo: servicio_publico_track05.m4a
+Speech: Pregunta 5. Llevas el parabrisas empañado. ¿Qué debes hacer? Opción A: Limpiar solo con la mano mientras aceleras. Opción B: Recuperar visibilidad mediante ventilación o desempañado antes de continuar. Opción C: Asomarte por la ventana en movimiento. Opción D: Seguir aunque no veas.
+
+Archivo: servicio_publico_track06.m4a
+Speech: Pregunta 6. El sol bajo pega directamente en tus ojos. ¿Qué ayuda? Opción A: Reducir velocidad y usar protección solar sin perder visibilidad. Opción B: Acelerar para dejarlo atrás. Opción C: Cerrar un ojo durante todo el trayecto. Opción D: Seguir al auto de enfrente muy cerca.
+
+Archivo: servicio_publico_track07.m4a
+Speech: Pregunta 7. La lluvia nocturna produce reflejos sobre el pavimento. ¿Qué anticipas? Opción A: Que las líneas se ven siempre mejor. Opción B: Que el agua acorta el frenado. Opción C: Que las señales dejan de aplicar. Opción D: Menor contraste de peatones, marcas y obstáculos.
+
+Archivo: servicio_publico_track08.m4a
+Speech: Pregunta 8. ¿Qué revisas antes de salir si se pronostica lluvia? Opción A: Solo la música. Opción B: El brillo del tablero únicamente. Opción C: Limpiaparabrisas, luces, neumáticos y estado de la ruta. Opción D: El color de la carrocería.
+
+Archivo: servicio_publico_track09.m4a
+Speech: Pregunta 9. ¿Cómo debes actuar cuando hay un charco que no permite ver su profundidad? Opción A: Acelerarlo para que salpique menos. Opción B: Reducir y evitar atravesarlo si no puedes valorar el riesgo. Opción C: Seguir a cualquier vehículo sin evaluar. Opción D: Frenar dentro del charco a fondo.
+
+Archivo: servicio_publico_track10.m4a
+Speech: Pregunta 10. Ves humo que cubre parte de la vía. ¿Qué procede? Opción A: Reducir, guardar distancia y detenerte en sitio seguro si no puedes ver. Opción B: Rebasar el humo con velocidad. Opción C: Encender altas para atravesarlo sin reducir. Opción D: Seguir por el acotamiento a ciegas.
+
+
+================================================================
+PERMISO
+================================================================
+
+Archivo: permiso_track01.m4a
+Speech: Pregunta 1. Si viaja una mascota, ¿qué es recomendable? Opción A: Dejarla libre en la zona de pedales. Opción B: Llevarla en brazos del conductor. Opción C: Usar un medio de sujeción seguro que evite interferir con el manejo. Opción D: Permitirle asomarse sin sujeción.
+
+Archivo: permiso_track02.m4a
+Speech: Pregunta 2. Una persona embarazada usa cinturón. ¿Cómo debe colocarlo? Opción A: Sobre el abdomen a la altura del ombligo. Opción B: Con banda inferior baja sobre caderas y diagonal sobre el hombro. Opción C: Detrás de la espalda. Opción D: Sin abrochar para evitar molestias.
+
+Archivo: permiso_track03.m4a
+Speech: Pregunta 3. ¿Qué puede ocurrir si circulas con neumáticos muy desgastados? Opción A: Menor adherencia y mayor probabilidad de pérdida de control. Opción B: Mayor tracción sobre lluvia. Opción C: Frenado garantizado. Opción D: Ningún cambio al conducir.
+
+Archivo: permiso_track04.m4a
+Speech: Pregunta 4. Antes de iniciar el viaje, ¿qué mantenimiento básico importa? Opción A: Limpiar solo el tablero. Opción B: Cambiar de música. Opción C: Dejar un faro apagado. Opción D: Revisar llantas, luces, frenos y niveles según el vehículo.
+
+Archivo: permiso_track05.m4a
+Speech: Pregunta 5. Recibes un mensaje mientras conduces. ¿Qué haces? Opción A: Lo lees rápido sin dejar de acelerar. Opción B: Lo colocas frente al velocímetro. Opción C: Lo dictas mientras miras la pantalla. Opción D: Esperas a detenerte en un lugar permitido y seguro para revisarlo.
+
+Archivo: permiso_track06.m4a
+Speech: Pregunta 6. Tras consumir alcohol, ¿cuál es la decisión preventiva? Opción A: Conducir despacio. Opción B: Tomar café para compensar. Opción C: No conducir y elegir una alternativa de traslado. Opción D: Abrir ventanas para mantenerte alerta.
+
+Archivo: permiso_track07.m4a
+Speech: Pregunta 7. Estás muy somnoliento al volante. ¿Qué haces? Opción A: Subes la música para seguir. Opción B: Te detienes en un lugar seguro y descansas. Opción C: Abres la ventanilla y aceleras. Opción D: Tomas una bebida y nunca paras.
+
+Archivo: permiso_track08.m4a
+Speech: Pregunta 8. Un pasajero te enseña un video mientras conduces. ¿Qué corresponde? Opción A: No verlo y mantener la atención en el entorno. Opción B: Mirarlo de reojo durante un giro. Opción C: Bajar la mirada en semáforos verdes. Opción D: Pedir que lo acerque al volante.
+
+Archivo: permiso_track09.m4a
+Speech: Pregunta 9. Tu aplicación de navegación propone un giro inesperado. ¿Qué haces? Opción A: Giras desde el carril equivocado. Opción B: Frenas en seco sobre el cruce. Opción C: Usas la banqueta para corregir. Opción D: Sigues una trayectoria segura y reajustas la ruta cuando sea posible.
+
+Archivo: permiso_track10.m4a
+Speech: Pregunta 10. Un medicamento te produce sueño. ¿Qué debes considerar? Opción A: Que el medicamento siempre mejora reflejos. Opción B: Compensarlo con música fuerte. Opción C: Evitar conducir hasta confirmar que puedes hacerlo con seguridad. Opción D: Circular solo por calles conocidas.
+

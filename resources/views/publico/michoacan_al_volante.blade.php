@@ -11,7 +11,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="{{ asset('css/michoacan-al-volante.css') }}">
 </head>
-<body>
+<body data-mav-view="selector">
     <a class="skip-link" href="#contenido">Saltar al contenido</a>
 
     <header class="site-header">
@@ -24,7 +24,8 @@
             </a>
         </div>
         <nav aria-label="Navegación principal">
-            <button type="button" class="nav-button" data-home>Inicio</button>
+            <button type="button" class="nav-button" data-open-selector>Elegir modalidad</button>
+            <button type="button" class="nav-button" data-home>Menú completo</button>
             <button type="button" class="nav-button" data-open-academy="learn">Academia</button>
             <button type="button" class="nav-button nav-primary" data-open-academy="exam">Simular examen</button>
             <a class="nav-button" href="{{ route('welcome') }}">Portal</a>
@@ -34,8 +35,37 @@
     <main id="contenido"
           data-app
           data-questions-url="{{ asset('michoacan-al-volante-assets/questions.json') }}"
-          data-assets-url="{{ asset('michoacan-al-volante-assets') }}">
-        <section class="app-view is-active" data-view="home" aria-labelledby="hero-title">
+          data-assets-url="{{ asset('michoacan-al-volante-assets') }}"
+          data-audio-url="{{ asset('michoacan-al-volante-assets/audio') }}">
+        <section class="app-view is-active modality-entry" data-view="selector" aria-labelledby="modality-title">
+            <div class="modality-entry__backdrop" aria-hidden="true"><span>🚘</span><span>🏍️</span><span>🚦</span></div>
+            <div class="modality-entry__card">
+                <span class="eyebrow">Simulacro rápido</span>
+                <h1 id="modality-title">¿Qué modalidad quieres practicar?</h1>
+                <p>Elige tu tipo de licencia. Resolverás 10 situaciones en un recorrido vertical con narración y retroalimentación inmediata.</p>
+                <div class="modality-grid">
+                    <button type="button" data-modality="automovilista"><span>🚗</span><strong>Automovilista</strong><small>Vehículo particular</small></button>
+                    <button type="button" data-modality="chofer"><span>🚙</span><strong>Chofer</strong><small>Conducción profesional</small></button>
+                    <button type="button" data-modality="motociclista"><span>🏍️</span><strong>Motociclista</strong><small>Conducción en dos ruedas</small></button>
+                    <button type="button" data-modality="servicio_publico"><span>🚌</span><strong>Servicio público</strong><small>Traslado responsable</small></button>
+                    <button type="button" data-modality="permiso"><span>🪪</span><strong>Permiso</strong><small>Primeros aprendizajes</small></button>
+                </div>
+                <button class="menu-complete-link" type="button" data-home>Ver academia, juegos y menú completo →</button>
+                <p class="audio-advice">🔊 Para una mejor experiencia, activa el sonido de tu dispositivo.</p>
+            </div>
+        </section>
+
+        <section class="app-view quick-simulator" data-view="quick" aria-live="polite">
+            <div class="quick-topbar">
+                <button type="button" data-open-selector aria-label="Cambiar modalidad">←</button>
+                <div><small>Simulacro</small><strong data-quick-modality>Automovilista</strong></div>
+                <button type="button" data-quick-sound aria-label="Activar o silenciar audio">🔊</button>
+                <button type="button" data-home>Menú</button>
+            </div>
+            <div class="quick-feed" data-quick-content></div>
+        </section>
+
+        <section class="app-view" data-view="home" aria-labelledby="hero-title">
             <div class="hero-shell">
                 <div class="hero-copy">
                     <span class="eyebrow">Aprende · practica · decide</span>

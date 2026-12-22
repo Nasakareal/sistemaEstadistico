@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
+use Carbon\Carbon;
 use Tests\TestCase;
 
 class FetchWazeAlertsJamPersistenceTest extends TestCase
@@ -72,6 +73,27 @@ class FetchWazeAlertsJamPersistenceTest extends TestCase
         $this->assertNotNull($jam->last_seen_at);
         $this->assertSame($firstPublishedAt, $jam->published_at);
         $this->assertNotNull(Cache::get('waze:feed:last_success_at'));
+    }
+
+    public function test_el_mismo_feed_no_reescribe_la_alerta(): void
+    {
+        Carbon::setTestNow('2026-12-21 10:00:00');
+        Http::fake([
+            '*' => Http::response($this->feed(1796277600000, 'Avenida Estable', 3), 200),
+        ]);
+
+        $this->artisan('waze:fetch-alerts')->assertExitCode(0);
+        $before = DB::table('waze_alerts')->first();
+
+        Carbon::setTestNow('2026-12-21 10:01:00');
+        $this->artisan('waze:fetch-alerts')->assertExitCode(0);
+        $after = DB::table('waze_alerts')->first();
+
+        $this->assertSame($before->updated_at, $after->updated_at);
+        $this->assertSame($before->last_seen_at, $after->last_seen_at);
+        $this->assertSame($before->raw, $after->raw);
+
+        Carbon::setTestNow();
     }
 
     private function feed(int $updateMillis, string $street, int $level): array

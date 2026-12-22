@@ -14,9 +14,19 @@ class WazeAlertDeduplicationService
         float $lng,
         Carbon $publishedAt
     ): bool {
+        return $this->findEquivalent($type, $subtype, $lat, $lng, $publishedAt) !== null;
+    }
+
+    public function findEquivalent(
+        ?string $type,
+        ?string $subtype,
+        float $lat,
+        float $lng,
+        Carbon $publishedAt
+    ): ?WazeAlert {
         $category = $this->category($type, $subtype);
         if ($category === null) {
-            return false;
+            return null;
         }
 
         $radiusKm = max(0.1, (float) config('services.waze.dedup_radius_km', 2));
@@ -25,7 +35,7 @@ class WazeAlertDeduplicationService
         $lngDivisor = 111.320 * max(0.01, abs(cos(deg2rad($lat))));
         $lngDelta = $radiusKm / $lngDivisor;
 
-        return WazeAlert::query()
+        $query = WazeAlert::query()
             ->whereNotNull('lat')
             ->whereNotNull('lng')
             ->whereBetween('published_at', [
@@ -33,12 +43,35 @@ class WazeAlertDeduplicationService
                 $publishedAt->copy()->addMinutes($windowMinutes),
             ])
             ->whereBetween('lat', [$lat - $latDelta, $lat + $latDelta])
-            ->whereBetween('lng', [$lng - $lngDelta, $lng + $lngDelta])
-            ->get(['type', 'subtype', 'lat', 'lng'])
-            ->contains(function (WazeAlert $alert) use ($category, $lat, $lng, $radiusKm) {
+            ->whereBetween('lng', [$lng - $lngDelta, $lng + $lngDelta]);
+
+        $this->applyCategoryFilter($query, $category);
+
+        return $query
+            ->get(['id', 'type', 'subtype', 'lat', 'lng'])
+            ->first(function (WazeAlert $alert) use ($category, $lat, $lng, $radiusKm) {
                 return $this->category($alert->type, $alert->subtype) === $category
                     && $this->distanceKm($lat, $lng, (float) $alert->lat, (float) $alert->lng) <= $radiusKm;
             });
+    }
+
+    private function applyCategoryFilter($query, string $category): void
+    {
+        if ($category === 'jam') {
+            $query->where('type', 'JAM');
+            return;
+        }
+
+        $terms = $category === 'accident'
+            ? ['ACCIDENT', 'CRASH']
+            : ['ROAD_CLOSED', 'CLOSED', 'BLOCK', 'CLOSURE'];
+
+        $query->where(function ($query) use ($terms) {
+            foreach ($terms as $term) {
+                $query->orWhere('type', 'like', "%{$term}%")
+                    ->orWhere('subtype', 'like', "%{$term}%");
+            }
+        });
     }
 
     public function distanceKm(float $lat1, float $lng1, float $lat2, float $lng2): float

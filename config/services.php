@@ -46,6 +46,9 @@ return [
         'notify_location_max_age_minutes' => (int) env('WAZE_NOTIFY_LOCATION_MAX_AGE_MINUTES', 720),
         'dedup_radius_km' => (float) env('WAZE_DEDUP_RADIUS_KM', 2),
         'dedup_window_minutes' => (int) env('WAZE_DEDUP_WINDOW_MINUTES', 120),
+        'last_seen_write_interval_minutes' => (int) env('WAZE_LAST_SEEN_WRITE_INTERVAL_MINUTES', 5),
+        'archive_after_days' => (int) env('WAZE_ARCHIVE_AFTER_DAYS', 90),
+        'archive_batch_size' => (int) env('WAZE_ARCHIVE_BATCH_SIZE', 500),
     ],
 
     'firebase' => [

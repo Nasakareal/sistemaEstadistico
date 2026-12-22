@@ -57,24 +57,28 @@ class FetchWazeAlerts extends Command
             }
 
             $incidents = app(WazeFeedIncidentNormalizer::class)->extract($data);
+            $incidents = array_values(array_filter($incidents, function (array $item): bool {
+                return !empty($item['uuid'])
+                    && $this->isRelevantAlert($item['type'] ?? null, $item['subtype'] ?? null);
+            }));
+
+            $existingByUuid = collect();
+            foreach (array_chunk(array_values(array_unique(array_column($incidents, 'uuid'))), 1000) as $uuids) {
+                $existingByUuid = $existingByUuid->merge(
+                    WazeAlert::query()->whereIn('uuid', $uuids)->get()->keyBy('uuid')
+                );
+            }
 
             $savedTotal = 0;
             $notifiedTotal = 0;
             $observedAt = Carbon::now('America/Mexico_City');
             $supportsLastSeen = Schema::hasColumn('waze_alerts', 'last_seen_at');
+            $supportsDuplicateOf = Schema::hasColumn('waze_alerts', 'duplicate_of_id');
 
             foreach ($incidents as $item) {
                 $uuid = $item['uuid'] ?? null;
-                if (!$uuid) {
-                    continue;
-                }
-
                 $type = $item['type'] ?? null;
                 $subtype = $item['subtype'] ?? null;
-
-                if (!$this->isRelevantAlert($type, $subtype)) {
-                    continue;
-                }
 
                 $lat = $item['lat'] ?? null;
                 $lng = $item['lng'] ?? null;
@@ -117,40 +121,40 @@ class FetchWazeAlerts extends Command
                     'published_at' => $publishedAt,
                     'raw' => $item['raw'] ?? $item,
                 ];
-                if ($supportsLastSeen) {
-                    $attributes['last_seen_at'] = $observedAt;
-                }
-
-                $existing = WazeAlert::where('uuid', $uuid)->first();
+                $existing = $existingByUuid->get($uuid);
                 if ($existing !== null) {
-                    // Waze mantiene el mismo id mientras un jam sigue activo y
-                    // actualiza updateMillis/ubicacion. Refrescar esa fila evita
-                    // que congestion vigente parezca obsoleta y no multiplica
-                    // artificialmente el numero de jams.
                     if (($item['source'] ?? null) === 'jam') {
-                        // published_at conserva la primera referencia temporal
-                        // para cruces retrospectivos; last_seen_at refleja si el
-                        // atasco continua presente en el feed.
                         if ($existing->published_at !== null) {
                             $attributes['published_at'] = $existing->published_at;
                         }
-                        $existing->fill($attributes)->save();
+                        $existing->fill($attributes);
                     } else {
-                        $refresh = ['raw' => $item['raw'] ?? $item];
-                        if ($supportsLastSeen) {
-                            $refresh['last_seen_at'] = $observedAt;
+                        $raw = $item['raw'] ?? $item;
+                        if ($existing->raw !== $raw) {
+                            $existing->raw = $raw;
                         }
-                        $existing->fill($refresh)->save();
+                    }
+
+                    if ($supportsLastSeen && $this->shouldRefreshLastSeen($existing, $observedAt)) {
+                        $existing->last_seen_at = $observedAt;
+                    }
+
+                    if ($existing->isDirty()) {
+                        $existing->save();
                     }
                     continue;
                 }
 
-                $isDuplicate = false;
+                if ($supportsLastSeen) {
+                    $attributes['last_seen_at'] = $observedAt;
+                }
+
+                $duplicate = null;
                 if (!$this->isJam($type, $subtype)
                     && is_numeric($lat)
                     && is_numeric($lng)
                     && $publishedAt !== null) {
-                    $isDuplicate = app(WazeAlertDeduplicationService::class)->hasEquivalent(
+                    $duplicate = app(WazeAlertDeduplicationService::class)->findEquivalent(
                         $type,
                         $subtype,
                         (float) $lat,
@@ -159,14 +163,19 @@ class FetchWazeAlerts extends Command
                     );
                 }
 
+                if ($supportsDuplicateOf && $duplicate !== null) {
+                    $attributes['duplicate_of_id'] = $duplicate->id;
+                }
+
                 $wazeAlert = WazeAlert::create(array_merge($attributes, [
                     'uuid' => $uuid,
                     'notified' => false,
                 ]));
+                $existingByUuid->put($uuid, $wazeAlert);
 
                 $savedTotal++;
 
-                if ($isDuplicate) {
+                if ($duplicate !== null) {
                     Log::info('Waze alert grouped with a recent nearby event', [
                         'waze_uuid' => $wazeAlert->uuid,
                         'type' => $wazeAlert->type,
@@ -210,6 +219,17 @@ class FetchWazeAlerts extends Command
         return $this->isAccident($type, $subtype)
             || $this->isRoadClosed($type, $subtype)
             || $this->isJam($type, $subtype);
+    }
+
+    private function shouldRefreshLastSeen(WazeAlert $alert, Carbon $observedAt): bool
+    {
+        if ($alert->last_seen_at === null) {
+            return true;
+        }
+
+        $minutes = max(1, (int) config('services.waze.last_seen_write_interval_minutes', 5));
+
+        return $alert->last_seen_at->lte($observedAt->copy()->subMinutes($minutes));
     }
 
     private function isJam($type, $subtype): bool

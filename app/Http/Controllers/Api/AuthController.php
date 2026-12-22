@@ -84,7 +84,7 @@ class AuthController extends Controller
 
         if (Auth::attempt($credentials)) {
             $user = Auth::user();
-            $token = $user->createToken('mobile')->plainTextToken;
+            $token = $this->issueToken($user, 'mobile');
 
             return response()->json($this->buildAuthResponse($user, $token));
         }
@@ -98,7 +98,7 @@ class AuthController extends Controller
             return response()->json(['message' => 'Credenciales incorrectas'], 401);
         }
 
-        $token = $gruaUsuario->createToken('mobile-grua', ['grua'])->plainTextToken;
+        $token = $this->issueToken($gruaUsuario, 'mobile-grua', ['grua']);
 
         return response()->json($this->buildGruaAuthResponse($gruaUsuario, $token));
     }
@@ -322,6 +322,20 @@ class AuthController extends Controller
         }
 
         return $response;
+    }
+
+    private function issueToken($user, string $name, array $abilities = ['*']): string
+    {
+        $newToken = $user->createToken($name, $abilities);
+        $expirationDays = config('sanctum.token_expiration_days');
+
+        if (is_numeric($expirationDays) && (int) $expirationDays > 0) {
+            $newToken->accessToken->forceFill([
+                'expires_at' => now()->addDays((int) $expirationDays),
+            ])->save();
+        }
+
+        return $newToken->plainTextToken;
     }
 
     private function buildGruaAuthResponse(GruaUsuario $user, ?string $token = null): array

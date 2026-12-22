@@ -14,6 +14,7 @@ class WazeAlert extends Model
 
     protected $fillable = [
         'uuid',
+        'duplicate_of_id',
         'waze_id',
         'type',
         'subtype',

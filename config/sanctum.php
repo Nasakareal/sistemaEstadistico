@@ -2,6 +2,12 @@
 
 return [
 
+    'last_used_write_interval_minutes' => (int) env('SANCTUM_LAST_USED_WRITE_INTERVAL_MINUTES', 5),
+
+    'inactive_days' => (int) env('SANCTUM_INACTIVE_DAYS', 60),
+
+    'token_expiration_days' => env('SANCTUM_TOKEN_EXPIRATION_DAYS'),
+
     /*
     |--------------------------------------------------------------------------
     | Stateful Domains

@@ -19,6 +19,19 @@
     let timerId = null;
     let academyState = null;
     let gameState = null;
+    let quickState = null;
+    let quickVoice = null;
+    let quickMusic = null;
+    let quickSoundEnabled = true;
+    let quickTouchStart = null;
+
+    const quickModalities = {
+        automovilista: { label: 'Automovilista', offset: 0 },
+        chofer: { label: 'Chofer', offset: 20 },
+        motociclista: { label: 'Motociclista', offset: 40 },
+        servicio_publico: { label: 'Servicio público', offset: 60 },
+        permiso: { label: 'Permiso', offset: 80 },
+    };
 
     const hazardScenarios = [
         { title: 'El balón perdido', hint: 'Observa junto a los vehículos estacionados a la derecha.', explanation: 'La pelota es la primera señal. Reduce la velocidad y prepárate: detrás puede aparecer una niña o un niño.', image: 'fondo_escuela.png', target: [69, 55, 18, 25] },
@@ -63,10 +76,141 @@
 
     function goHome() {
         clearTimer();
+        stopQuickAudio();
         academyState = null;
         gameState = null;
         showView('home');
         history.replaceState(null, '', window.location.pathname);
+    }
+
+    function openSelector() {
+        clearTimer();
+        stopQuickAudio();
+        quickState = null;
+        showView('selector');
+        history.replaceState(null, '', `${window.location.pathname}?qr=1`);
+    }
+
+    function stopQuickAudio() {
+        if (quickVoice) { quickVoice.pause(); quickVoice = null; }
+        if (quickMusic) { quickMusic.pause(); quickMusic = null; }
+    }
+
+    function startQuickMusic() {
+        if (!quickSoundEnabled) return;
+        if (!quickMusic) {
+            quickMusic = new Audio(`${root.dataset.audioUrl}/simulacro_music.mp3`);
+            quickMusic.loop = true;
+            quickMusic.volume = .16;
+            quickMusic.addEventListener('error', () => { quickMusic = null; }, { once: true });
+        }
+        quickMusic.play().catch(() => {});
+    }
+
+    function playQuickVoice() {
+        if (quickVoice) quickVoice.pause();
+        if (!quickSoundEnabled || !quickState || quickState.finished) return;
+        const number = String(quickState.index + 1).padStart(2, '0');
+        quickVoice = new Audio(`${root.dataset.audioUrl}/${quickState.modality}_track${number}.m4a`);
+        quickVoice.volume = .95;
+        if (quickMusic) quickMusic.volume = .05;
+        const restoreMusic = () => { if (quickMusic) quickMusic.volume = .16; };
+        quickVoice.addEventListener('ended', restoreMusic, { once: true });
+        quickVoice.addEventListener('error', restoreMusic, { once: true });
+        quickVoice.play().catch(() => {});
+    }
+
+    async function startQuickSimulator(modality) {
+        const config = quickModalities[modality];
+        if (!config) return;
+        const questions = await loadQuestions();
+        quickState = {
+            modality,
+            label: config.label,
+            questions: questions.slice(config.offset, config.offset + 10),
+            index: 0,
+            score: 0,
+            answered: false,
+            selected: null,
+            finished: false,
+        };
+        document.querySelector('[data-quick-modality]').textContent = config.label;
+        showView('quick');
+        history.replaceState(null, '', `${window.location.pathname}?modalidad=${encodeURIComponent(modality)}`);
+        startQuickMusic();
+        renderQuickQuestion();
+    }
+
+    function renderQuickQuestion() {
+        const content = document.querySelector('[data-quick-content]');
+        const state = quickState;
+        if (!state || state.finished) return renderQuickResult();
+        const question = state.questions[state.index];
+        const image = `${assetsUrl}/academia/${question.illustration}.png`;
+        content.innerHTML = `
+            <article class="quick-slide">
+                <div class="quick-progress">${state.questions.map((_, index) => `<i class="${index <= state.index ? 'done' : ''}"></i>`).join('')}</div>
+                <figure class="quick-visual">
+                    <img src="${image}" alt="Ilustración: ${escapeHtml(question.category)}" loading="eager">
+                </figure>
+                <div class="quick-body">
+                    <div class="quick-kicker">${escapeHtml(state.label)} · ${state.index + 1} de ${state.questions.length}</div>
+                    <h2>${escapeHtml(question.prompt)}</h2>
+                    <div class="quick-answers">
+                        ${question.options.map((option, index) => {
+                            const selectedClass = state.answered && index === question.correct ? 'correct' : state.answered && index === state.selected ? 'wrong' : '';
+                            return `<button class="quick-answer ${selectedClass}" type="button" data-quick-answer="${index}" ${state.answered ? 'disabled' : ''}><b>${letters[index]}</b><span>${escapeHtml(option)}</span></button>`;
+                        }).join('')}
+                    </div>
+                    ${state.answered ? `<div class="quick-feedback"><strong>${state.selected === question.correct ? '¡Respuesta segura!' : 'Esta vez no.'}</strong> ${escapeHtml(question.explanation)}</div><button class="quick-next" type="button" data-quick-next>${state.index + 1 === state.questions.length ? 'Ver mi resultado' : 'Siguiente situación ↑'}</button><p class="quick-swipe-hint">También puedes deslizar hacia arriba</p>` : '<p class="quick-swipe-hint">Escucha, observa y elige una respuesta</p>'}
+                </div>
+            </article>`;
+        if (!state.answered) window.setTimeout(playQuickVoice, 180);
+    }
+
+    function answerQuickQuestion(index) {
+        if (!quickState || quickState.answered) return;
+        quickState.selected = index;
+        quickState.answered = true;
+        if (index === quickState.questions[quickState.index].correct) quickState.score += 1;
+        renderQuickQuestion();
+    }
+
+    function nextQuickQuestion() {
+        if (!quickState || !quickState.answered) return;
+        if (quickVoice) quickVoice.pause();
+        if (quickMusic) quickMusic.volume = .16;
+        if (quickState.index + 1 >= quickState.questions.length) {
+            quickState.finished = true;
+            renderQuickResult();
+            return;
+        }
+        quickState.index += 1;
+        quickState.answered = false;
+        quickState.selected = null;
+        renderQuickQuestion();
+    }
+
+    function renderQuickResult() {
+        const content = document.querySelector('[data-quick-content]');
+        if (!quickState) return;
+        if (quickVoice) quickVoice.pause();
+        const percent = Math.round((quickState.score / quickState.questions.length) * 100);
+        saveProgress(`quick_${quickState.modality}`, percent);
+        content.innerHTML = `<div class="quick-result"><b>${percent >= 80 ? '🏆' : '🚦'}</b><h2>${percent >= 80 ? '¡Buen recorrido!' : 'Sigamos practicando'}</h2><p>Acertaste <strong>${quickState.score} de ${quickState.questions.length}</strong> situaciones de ${escapeHtml(quickState.label)}.</p><div><button class="button button-primary" type="button" data-quick-restart>Repetir</button><button class="button button-light" type="button" data-open-selector>Cambiar modalidad</button><button class="button button-light" type="button" data-home>Menú completo</button></div></div>`;
+    }
+
+    function toggleQuickSound() {
+        quickSoundEnabled = !quickSoundEnabled;
+        const button = document.querySelector('[data-quick-sound]');
+        button.textContent = quickSoundEnabled ? '🔊' : '🔇';
+        if (!quickSoundEnabled) {
+            if (quickVoice) quickVoice.pause();
+            if (quickMusic) quickMusic.pause();
+        } else {
+            startQuickMusic();
+            playQuickVoice();
+        }
     }
 
     async function loadQuestions() {
@@ -382,8 +526,17 @@
     }
 
     document.addEventListener('click', (event) => {
+        const selector = event.target.closest('[data-open-selector]');
+        if (selector) { event.preventDefault(); openSelector(); return; }
         const home = event.target.closest('[data-home]');
         if (home) { event.preventDefault(); goHome(); return; }
+        const modality = event.target.closest('[data-modality]');
+        if (modality) { startQuickSimulator(modality.dataset.modality); return; }
+        const quickAnswer = event.target.closest('[data-quick-answer]');
+        if (quickAnswer) { answerQuickQuestion(Number(quickAnswer.dataset.quickAnswer)); return; }
+        if (event.target.closest('[data-quick-next]')) { nextQuickQuestion(); return; }
+        if (event.target.closest('[data-quick-sound]')) { toggleQuickSound(); return; }
+        if (event.target.closest('[data-quick-restart]') && quickState) { startQuickSimulator(quickState.modality); return; }
         const academy = event.target.closest('[data-open-academy]');
         if (academy) { openAcademy(academy.dataset.openAcademy); return; }
         const topic = event.target.closest('[data-topic]');
@@ -415,4 +568,16 @@
         const restartGame = event.target.closest('[data-restart-game]');
         if (restartGame) openGame(restartGame.dataset.restartGame);
     });
+
+    document.addEventListener('touchstart', (event) => {
+        if (!event.target.closest('[data-view="quick"]')) return;
+        quickTouchStart = event.changedTouches[0].clientY;
+    }, { passive: true });
+
+    document.addEventListener('touchend', (event) => {
+        if (quickTouchStart === null || !event.target.closest('[data-view="quick"]')) return;
+        const distance = quickTouchStart - event.changedTouches[0].clientY;
+        quickTouchStart = null;
+        if (distance > 70 && quickState && quickState.answered) nextQuickQuestion();
+    }, { passive: true });
 })();

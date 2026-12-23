@@ -779,6 +779,9 @@ Route::prefix('admin/settings')->middleware('can:ver configuraciones')->group(fu
         ->name('settings.aseguradoras_preview.index');
     Route::get('/reconstructor-transito', [SettingsController::class, 'reconstructorTransito'])
         ->name('settings.reconstructor_transito.index');
+    Route::view('/editor-vial', 'admin.settings.editor_vial.index')
+        ->middleware('auth')
+        ->name('settings.editor_vial.index');
 
     Route::prefix('boquillas')->middleware('auth')->group(function () {
         Route::get('/', [BoquillaDotacionController::class, 'index'])->name('settings.boquillas.index');

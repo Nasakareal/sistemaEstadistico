@@ -948,6 +948,13 @@ return [
                     'can'     => 'ver configuraciones',
                 ],
                 [
+                    'text'    => 'Editor vial 2D',
+                    'icon'    => 'fa-solid fa-drafting-compass',
+                    'classes' => 'text-white',
+                    'route'   => 'settings.editor_vial.index',
+                    'can'     => 'ver configuraciones',
+                ],
+                [
                     'text'    => 'Listado de Usuarios',
                     'icon'    => 'fa-solid fa-user',
                     'classes' => 'text-white',

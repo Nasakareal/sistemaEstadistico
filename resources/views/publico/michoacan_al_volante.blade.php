@@ -9,7 +9,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('css/michoacan-al-volante.css') }}">
+    <link rel="stylesheet" href="{{ asset('css/michoacan-al-volante.css') }}?v={{ filemtime(public_path('css/michoacan-al-volante.css')) }}">
 </head>
 <body data-mav-view="selector">
     <a class="skip-link" href="#contenido">Saltar al contenido</a>
@@ -165,7 +165,7 @@
     </footer>
 
     <noscript>Activa JavaScript para utilizar el simulador y los juegos.</noscript>
-    <script src="{{ asset('js/michoacan-al-volante-games.js') }}" defer></script>
-    <script src="{{ asset('js/michoacan-al-volante.js') }}" defer></script>
+    <script src="{{ asset('js/michoacan-al-volante-games.js') }}?v={{ filemtime(public_path('js/michoacan-al-volante-games.js')) }}" defer></script>
+    <script src="{{ asset('js/michoacan-al-volante.js') }}?v={{ filemtime(public_path('js/michoacan-al-volante.js')) }}" defer></script>
 </body>
 </html>

@@ -5,8 +5,11 @@ namespace App\Http\Controllers;
 use Illuminate\Http\Request;
 use App\Models\Grua;
 use App\Models\Delegacion;
+use App\Models\Destacamento;
+use App\Models\Unidad;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class GruaController extends Controller
 {
@@ -82,7 +85,9 @@ class GruaController extends Controller
                 ->get();
         }
 
-        return view('gruas.create', compact('delegaciones'));
+        $destacamentos = $this->destacamentosParaAsignar();
+
+        return view('gruas.create', compact('delegaciones', 'destacamentos'));
     }
 
     public function store(Request $request)
@@ -134,7 +139,9 @@ class GruaController extends Controller
             }
         }
 
-        if (empty($unidades) && empty($delegaciones)) {
+        $ubicacionesDestacamentos = $this->ubicacionesDestacamentos($request);
+
+        if (empty($unidades) && empty($delegaciones) && empty($ubicacionesDestacamentos)) {
             return back()->withErrors([
                 'unidades' => 'Selecciona al menos una asignación.'
             ])->withInput();
@@ -151,7 +158,7 @@ class GruaController extends Controller
             $request->input('ubicacion_corralon')
         );
 
-        $existia = DB::transaction(function () use ($request, $unidades, $delegaciones, $ubicacionesUnidades, $ubicacionesDelegaciones) {
+        $existia = DB::transaction(function () use ($request, $ubicacionesUnidades, $ubicacionesDelegaciones, $ubicacionesDestacamentos) {
             $data = $this->normalizarDatosGrua($request);
 
             $grua = $this->buscarGruaPorNombreNormalizado($data['nombre']);
@@ -165,6 +172,7 @@ class GruaController extends Controller
 
             $grua->unidades()->syncWithoutDetaching($ubicacionesUnidades);
             $grua->delegaciones()->syncWithoutDetaching($ubicacionesDelegaciones);
+            $grua->destacamentos()->syncWithoutDetaching($ubicacionesDestacamentos);
 
             return $existia;
         });
@@ -177,7 +185,7 @@ class GruaController extends Controller
 
     public function show($id)
     {
-        $grua = Grua::with(['unidades', 'delegaciones'])->findOrFail($id);
+        $grua = Grua::with(['unidades', 'delegaciones', 'destacamentos'])->findOrFail($id);
         $this->autorizarAccesoAGrua($grua);
 
         return view('gruas.show', compact('grua'));
@@ -186,7 +194,7 @@ class GruaController extends Controller
     public function edit($id)
     {
         $usuario = Auth::user();
-        $grua = Grua::with(['unidades', 'delegaciones'])->findOrFail($id);
+        $grua = Grua::with(['unidades', 'delegaciones', 'destacamentos'])->findOrFail($id);
         $this->autorizarAccesoAGrua($grua);
 
         if ((int) $usuario->unidad_id === 1 && !$usuario->hasRole('Superadmin') && (int) $usuario->unidad_id !== 3) {
@@ -206,7 +214,9 @@ class GruaController extends Controller
                 ->get();
         }
 
-        return view('gruas.edit', compact('grua', 'delegaciones'));
+        $destacamentos = $this->destacamentosParaAsignar();
+
+        return view('gruas.edit', compact('grua', 'delegaciones', 'destacamentos'));
     }
 
     public function update(Request $request, $id)
@@ -260,7 +270,9 @@ class GruaController extends Controller
             }
         }
 
-        if (empty($unidades) && empty($delegaciones)) {
+        $ubicacionesDestacamentos = $this->ubicacionesDestacamentos($request);
+
+        if (empty($unidades) && empty($delegaciones) && empty($ubicacionesDestacamentos)) {
             return back()->withErrors([
                 'unidades' => 'Selecciona al menos una asignación.'
             ])->withInput();
@@ -286,11 +298,25 @@ class GruaController extends Controller
             $request->input('ubicacion_corralon')
         );
 
-        DB::transaction(function () use ($grua, $data, $ubicacionesUnidades, $ubicacionesDelegaciones) {
+        DB::transaction(function () use ($usuario, $grua, $data, $ubicacionesUnidades, $ubicacionesDelegaciones, $ubicacionesDestacamentos) {
             $grua->update($data);
 
-            $grua->unidades()->sync($ubicacionesUnidades);
-            $grua->delegaciones()->sync($ubicacionesDelegaciones);
+            if ($this->puedeAsignarDestacamentos($usuario)) {
+                $grua->unidades()->sync($ubicacionesUnidades);
+                $grua->delegaciones()->sync($ubicacionesDelegaciones);
+                $grua->destacamentos()->sync($ubicacionesDestacamentos);
+            } else {
+                $grua->unidades()->syncWithoutDetaching($ubicacionesUnidades);
+                $grua->delegaciones()->syncWithoutDetaching($ubicacionesDelegaciones);
+
+                if ((int) $usuario->unidad_id === 2) {
+                    $delegacionesRetiradas = array_diff(
+                        $this->obtenerIdsDelegacionesUsuario($usuario),
+                        array_keys($ubicacionesDelegaciones)
+                    );
+                    $grua->delegaciones()->detach($delegacionesRetiradas);
+                }
+            }
         });
 
         return redirect()->route('gruas.index')
@@ -302,10 +328,58 @@ class GruaController extends Controller
         $grua = Grua::findOrFail($id);
         $this->autorizarAccesoAGrua($grua);
 
+        if (!$this->puedeAsignarDestacamentos(Auth::user()) && $grua->destacamentos()->exists()) {
+            abort(403, 'Solo un administrador puede eliminar una grúa asignada a destacamentos.');
+        }
+
         $grua->delete();
 
         return redirect()->route('gruas.index')
             ->with('success', 'Grúa eliminada correctamente.');
+    }
+
+    private function puedeAsignarDestacamentos($usuario): bool
+    {
+        return $usuario->hasRole('Superadmin') || (int) $usuario->unidad_id === 3;
+    }
+
+    private function unidadCarreterasId(): int
+    {
+        return (int) (Unidad::where('slug', 'carreteras')->value('id') ?? 4);
+    }
+
+    private function destacamentosParaAsignar()
+    {
+        if (!$this->puedeAsignarDestacamentos(Auth::user())) {
+            return collect();
+        }
+
+        return Destacamento::where('unidad_id', $this->unidadCarreterasId())
+            ->orderBy('nombre')
+            ->get();
+    }
+
+    private function ubicacionesDestacamentos(Request $request): array
+    {
+        if (!$this->puedeAsignarDestacamentos($request->user())) {
+            return [];
+        }
+
+        $unidadId = $this->unidadCarreterasId();
+        $datos = $request->validate([
+            'destacamentos' => 'nullable|array',
+            'destacamentos.*' => [
+                'integer',
+                Rule::exists('destacamentos', 'id')->where('unidad_id', $unidadId),
+            ],
+            'ubicaciones_destacamentos' => 'nullable|array',
+            'ubicaciones_destacamentos.*' => 'nullable|string|max:2000',
+        ]);
+
+        return $this->ubicacionesPorAsignacion(
+            $datos['destacamentos'] ?? [],
+            $datos['ubicaciones_destacamentos'] ?? []
+        );
     }
 
     private function obtenerIdsDelegacionesUsuario($usuario): array

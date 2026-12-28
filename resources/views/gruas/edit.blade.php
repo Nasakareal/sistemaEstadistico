@@ -181,6 +181,8 @@
                                 </div>
                             @endif
 
+                            @include('gruas._destacamentos')
+
                             @error('unidades')
                                 <div class="col-md-12">
                                     <span class="invalid-feedback d-block" role="alert">
@@ -218,6 +220,21 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/select2/4.0.13/js/select2.min.js"></script>
     <script>
         $(document).ready(function () {
+            const $destacamentos = $('#destacamentos');
+            if ($destacamentos.length) {
+                $destacamentos.on('change', function () {
+                    const seleccionados = $(this).val() || [];
+                    $('[data-destacamento-id]').each(function () {
+                        const visible = seleccionados.includes(String(this.dataset.destacamentoId));
+                        $(this).toggle(visible).find('input').prop('disabled', !visible);
+                    });
+                }).select2({
+                    placeholder: 'Seleccione uno o más destacamentos',
+                    allowClear: true,
+                    width: '100%'
+                });
+            }
+
             @if($puedeVerDelegaciones)
                 $('#delegaciones').select2({
                     placeholder: 'Seleccione una o más delegaciones',

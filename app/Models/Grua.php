@@ -70,6 +70,13 @@ class Grua extends Model
             ->withTimestamps();
     }
 
+    public function destacamentos()
+    {
+        return $this->belongsToMany(Destacamento::class, 'destacamento_grua')
+            ->withPivot('ubicacion_corralon')
+            ->withTimestamps();
+    }
+
     public function ubicacionCorralonPara(?int $unidadId, ?int $delegacionId = null): ?string
     {
         if ($unidadId === 2 && $delegacionId) {

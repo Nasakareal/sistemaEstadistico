@@ -53,6 +53,19 @@ class ConduceLegalidadOperativoAccessTest extends TestCase
         }
     }
 
+    public function test_carreteras_command_roles_can_create_and_schedule_operatives(): void
+    {
+        foreach (['Encargado de Destacamento', 'Responsable de Turno', 'RT'] as $role) {
+            $user = $this->user($role, 4, null);
+            $this->assertTrue($this->canCreate($user), $role);
+            $this->assertArrayHasKey('fecha', $this->scheduleRules($user), $role);
+            $this->assertArrayHasKey('hora_inicio', $this->scheduleRules($user), $role);
+            $this->assertFalse($this->canCreate($this->user($role, 1, null)), $role);
+        }
+
+        $this->assertFalse($this->canCreate($this->user('Policia', 4, null)));
+    }
+
     public function test_only_superadmin_can_create_globally_outside_vialidades(): void
     {
         $this->assertFalse(

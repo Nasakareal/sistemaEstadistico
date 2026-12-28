@@ -31,6 +31,13 @@ class Destacamento extends Model
         'lng' => 'float',
     ];
 
+    public function gruas()
+    {
+        return $this->belongsToMany(Grua::class, 'destacamento_grua')
+            ->withPivot('ubicacion_corralon')
+            ->withTimestamps();
+    }
+
     public function unidad()
     {
         return $this->belongsTo(Unidad::class, 'unidad_id');

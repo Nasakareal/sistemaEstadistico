@@ -70,7 +70,10 @@
                                     @if($esDelegaciones)
                                         <span class="badge badge-success">DELEGACIONES</span>
                                     @endif
-                                    @if(!$esSiniestros && !$esDelegaciones)
+                                    @if($grua->destacamentos->isNotEmpty())
+                                        <span class="badge badge-info">CARRETERAS</span>
+                                    @endif
+                                    @if(!$esSiniestros && !$esDelegaciones && $grua->destacamentos->isEmpty())
                                         <span class="badge badge-secondary">SIN ASIGNACIÓN</span>
                                     @endif
                                 </p>
@@ -116,6 +119,24 @@
                                     </div>
                                 </div>
                             </div>
+                        </div>
+                    @endif
+
+                    @if($grua->destacamentos->isNotEmpty())
+                        <div class="table-responsive mb-3">
+                            <table class="table table-sm table-bordered">
+                                <thead>
+                                    <tr><th>Destacamento de Carreteras</th><th>Dirección del corralón</th></tr>
+                                </thead>
+                                <tbody>
+                                    @foreach($grua->destacamentos as $destacamento)
+                                        <tr>
+                                            <td>{{ $destacamento->nombre }}{{ $destacamento->clave ? ' ('.$destacamento->clave.')' : '' }}</td>
+                                            <td>{{ $destacamento->pivot->ubicacion_corralon ?: ($grua->ubicacion_corralon ?: ($grua->direccion ?: 'No especificada')) }}</td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
                         </div>
                     @endif
 

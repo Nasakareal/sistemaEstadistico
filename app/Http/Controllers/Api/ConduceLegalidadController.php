@@ -38,6 +38,7 @@ class ConduceLegalidadController extends Controller
     private const UNIDAD_SINIESTROS = 1;
     private const UNIDAD_DELEGACIONES = 2;
     private const UNIDAD_SEGURIDAD_VIAL = 3;
+    private const UNIDAD_CARRETERAS = 4;
     private const UNIDAD_VIALIDADES_URBANAS = 5;
     private const UNIDAD_FOMENTO_CULTURA_VIAL = 6;
     private const NOMBRE_OPERATIVO = 'Operativo conduce con legalidad';
@@ -485,6 +486,12 @@ class ConduceLegalidadController extends Controller
             $validated['tipo_operativo'] ?? null,
             $validated['nombre'] ?? null,
             $validated['objetivo'] ?? null
+        );
+        abort_if(
+            $tipoOperativo !== 'conduce_legalidad'
+                && !$user->hasRole('Superadmin')
+                && $this->canCreateConduceLegalidadFromCarreteras($user),
+            403
         );
         $this->assertFirmanteIphPresente($validated, $tipoOperativo);
 
@@ -5245,13 +5252,20 @@ class ConduceLegalidadController extends Controller
     {
         return $this->nullableString($value) ?: 'SIN DATO';
     }
+    private function canCreateConduceLegalidadFromCarreteras($user): bool
+    {
+        return $user
+            && (int) ($user->unidad_id ?? 0) === self::UNIDAD_CARRETERAS
+            && $user->hasAnyRole(['Encargado de Destacamento', 'Responsable de Turno', 'RT']);
+    }
+
     private function canCreateOperativo($user): bool
     {
         if (!$user) {
             return false;
         }
 
-        if ($user->hasRole('Superadmin')) {
+        if ($user->hasRole('Superadmin') || $this->canCreateConduceLegalidadFromCarreteras($user)) {
             return true;
         }
 
@@ -5320,6 +5334,7 @@ class ConduceLegalidadController extends Controller
         return $user && (
             (int) ($user->unidad_id ?? 0) === self::UNIDAD_VIALIDADES_URBANAS
             || $user->hasAnyRole(['Superadmin', 'Administrador', 'Subdirector'])
+            || $this->canCreateConduceLegalidadFromCarreteras($user)
         );
     }
 

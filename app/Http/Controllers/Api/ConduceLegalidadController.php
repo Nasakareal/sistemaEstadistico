@@ -137,6 +137,13 @@ class ConduceLegalidadController extends Controller
                         ->orderBy('nombre')
                         ->get(['id', 'nombre'])
                     : [],
+                'destacamentos' => $this->canAssignDestacamentoOperativo($user)
+                    ? \App\Models\Destacamento::query()
+                        ->where('unidad_id', self::UNIDAD_CARRETERAS)
+                        ->where('activo', true)
+                        ->orderBy('nombre')
+                        ->get(['id', 'nombre'])
+                    : [],
                 'delegaciones' => $canAssignScope
                     ? Delegacion::query()
                         ->where('activa', true)
@@ -537,7 +544,9 @@ class ConduceLegalidadController extends Controller
                 'estado' => $validated['estado'] ?? 'activo',
                 'unidad_id' => $scope['unidad_id'],
                 'delegacion_id' => $scope['delegacion_id'],
-                'destacamento_id' => $this->destacamentoParaOperativo($scope['unidad_id'], $user),
+                'destacamento_id' => $scope['unidad_id'] === self::UNIDAD_CARRETERAS
+                    ? ($validated['destacamento_id'] ?? $this->destacamentoParaOperativo($scope['unidad_id'], $user))
+                    : null,
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
             ]);
@@ -1382,6 +1391,16 @@ class ConduceLegalidadController extends Controller
             ]);
         }
 
+        foreach (['barandillas_to', 'rnd_chatbot_to'] as $destinoInstitucional) {
+            if ($telefono === TelefonoMexico::normalize(
+                config('services.whatsapp.conduce_legalidad.' . $destinoInstitucional)
+            )) {
+                throw ValidationException::withMessages([
+                    'telefono' => 'El número de Justicia Cívica no puede recibir la boleta.',
+                ]);
+            }
+        }
+
         $prefix = preg_replace('/\D+/', '', (string) config(
             'services.whatsapp.conduce_legalidad.boleta_country_prefix',
             '521'
@@ -1674,12 +1693,6 @@ class ConduceLegalidadController extends Controller
 
         $placaAgente = $this->nullableString($captura->agente_numero_placa)
             ?: $this->nullableString(data_get($creadorPayload, 'numero_placa'));
-        $unidadAgente = (int) $adscripcion['unidad_id'] === self::UNIDAD_VIALIDADES_URBANAS
-            ? $this->unidadOperativaTexto(self::UNIDAD_VIALIDADES_URBANAS)
-            : ($this->nullableString($captura->agente_adscripcion)
-                ?: $this->nullableString(data_get($creadorPayload, 'adscripcion'))
-                ?: $this->unidadOperativaTexto($adscripcion['unidad_id']));
-        $delegacion = $this->delegacionTexto($adscripcion['delegacion_id']);
         $lugar = $this->lugarConNumero(
             $this->nullableString($captura->lugar) ?: $this->nullableString($operativo->lugar),
             $operativo->numero
@@ -1720,11 +1733,6 @@ class ConduceLegalidadController extends Controller
             'agente_nombre' => $this->nullableString($captura->agente_nombre)
                 ?: ($creador ? $this->nombreUsuario($creador) : 'No capturado'),
             'agente_placa' => $placaAgente ?: 'No capturada',
-            'adscripcion' => $this->adscripcionAgenteTicket(
-                $adscripcion,
-                $unidadAgente,
-                $delegacion
-            ),
             'coordinador_nombre' => self::TICKET_COORDINADOR_NOMBRE,
             'coordinador_cargo' => self::TICKET_COORDINADOR_CARGO,
             'supervisor_nombre' => $supervisor['nombre'],
@@ -1768,18 +1776,6 @@ class ConduceLegalidadController extends Controller
 
         return 'Para realizar el trámite de liberación, acuda a la ' . $destino
             . ', en un horario de 9:00 a. m. a 3:00 p. m. ' . $retiro;
-    }
-
-    private function adscripcionAgenteTicket(
-        array $adscripcion,
-        string $unidadAgente,
-        ?string $delegacion
-    ): string {
-        if ((int) ($adscripcion['unidad_id'] ?? 0) === self::UNIDAD_DELEGACIONES) {
-            return $this->unidadOperativaTexto(self::UNIDAD_DELEGACIONES);
-        }
-
-        return $this->joinText([$unidadAgente, $delegacion], ' · ');
     }
 
     public function descargarIphCaptura(
@@ -2693,6 +2689,13 @@ class ConduceLegalidadController extends Controller
 
     private function supervisorTicket(int $unidadId, $delegacionId = null): array
     {
+        if ($unidadId === self::UNIDAD_CARRETERAS) {
+            return [
+                'nombre' => 'Juan Carlos Ponce Hinojosa',
+                'cargo' => 'Subdirector de la Unidad de Protección en Carreteras',
+            ];
+        }
+
         if ($unidadId === self::UNIDAD_DELEGACIONES
             && $this->esDelegacionMorelia((int) $delegacionId)) {
             return [
@@ -5327,6 +5330,14 @@ class ConduceLegalidadController extends Controller
         ]);
     }
 
+    private function canAssignDestacamentoOperativo($user): bool
+    {
+        return $user && (
+            $user->hasRole('Superadmin')
+            || $this->canCreateConduceLegalidadFromCarreteras($user)
+        );
+    }
+
     private function operativoRulesForUser($user, ?ConduceLegalidadOperativo $operativo = null): array
     {
         $rules = $this->operativoRules($operativo);
@@ -5355,6 +5366,17 @@ class ConduceLegalidadController extends Controller
                 'prohibited_unless:unidad_id,' . self::UNIDAD_DELEGACIONES,
                 Rule::exists('delegaciones', 'id')->where(
                     fn ($query) => $query->where('activa', true)
+                ),
+            ];
+        }
+
+        if (!$operativo && $this->canAssignDestacamentoOperativo($user)) {
+            $rules['destacamento_id'] = [
+                'nullable',
+                'integer',
+                Rule::exists('destacamentos', 'id')->where(
+                    fn ($query) => $query->where('unidad_id', self::UNIDAD_CARRETERAS)
+                        ->where('activo', true)
                 ),
             ];
         }

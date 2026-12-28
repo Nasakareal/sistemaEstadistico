@@ -132,7 +132,6 @@
                 <td><div class="label">No. placa</div><div class="value">{{ $boleta['agente_placa'] }}</div></td>
             </tr>
         </table>
-        <div class="block"><div class="label">Adscripción</div><div class="value">{{ $boleta['adscripcion'] }}</div></div>
         <div class="signature">Firma autógrafa/electrónica</div>
         <div class="leadership">
             <div class="leadership-item">Captura #{{ $boleta['captura_id'] }} / Operativo #{{ $boleta['operativo_id'] }}</div>

@@ -39,23 +39,16 @@ class ConduceLegalidadTicketSupervisorTest extends TestCase
         );
     }
 
-    public function test_delegaciones_ticket_omits_specific_delegation_from_adscripcion(): void
+    public function test_carreteras_uses_its_own_ticket_supervisor(): void
     {
-        $method = new ReflectionMethod(
-            ConduceLegalidadController::class,
-            'adscripcionAgenteTicket'
-        );
-        $method->setAccessible(true);
+        $controller = new ConduceLegalidadController();
+        $method = new ReflectionMethod(ConduceLegalidadController::class, 'supervisorTicket');
 
-        $adscripcion = $method->invoke(
-            new ConduceLegalidadController(),
-            ['unidad_id' => 2, 'delegacion_id' => 5],
-            'Unidad de Delegaciones',
-            'DELEGACION MORELIA'
-        );
-
-        $this->assertSame('UNIDAD DE DELEGACIONES', $adscripcion);
-        $this->assertStringNotContainsString('MORELIA', $adscripcion);
+        $this->assertSame([
+            'nombre' => 'Juan Carlos Ponce Hinojosa',
+            'cargo' => 'Subdirector de la Unidad de Protección en Carreteras',
+        ], $method->invoke($controller, 4));
+        $this->assertSame('Luis Eduardo Lugo Ordorica', $method->invoke($controller, 5)['nombre']);
     }
 
     public function test_supervisor_payload_uses_delegate_from_specific_delegation(): void
@@ -186,6 +179,11 @@ class ConduceLegalidadTicketSupervisorTest extends TestCase
     private function controllerWithDelegate(): ConduceLegalidadController
     {
         return new class extends ConduceLegalidadController {
+            protected function esDelegacionMorelia(int $delegacionId, ?Delegacion $delegacion = null): bool
+            {
+                return false;
+            }
+
             protected function delegadoSupervisor(int $delegacionId): ?User
             {
                 if ($delegacionId !== 6) {

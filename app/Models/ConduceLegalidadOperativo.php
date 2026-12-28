@@ -63,6 +63,11 @@ class ConduceLegalidadOperativo extends Model
         return $this->belongsTo(Delegacion::class, 'delegacion_id');
     }
 
+    public function destacamento()
+    {
+        return $this->belongsTo(Destacamento::class, 'destacamento_id');
+    }
+
     public function creador()
     {
         return $this->belongsTo(User::class, 'created_by');

@@ -259,7 +259,7 @@ class ConduceLegalidadController extends Controller
         ]);
 
         $query = ConduceLegalidadOperativo::query()
-            ->with(['creador', 'delegacion'])
+            ->with(['creador', 'delegacion', 'destacamento'])
             ->withCount([
                 'capturas',
                 'capturas as mis_capturas_count' => function ($capturas) use ($user) {
@@ -776,7 +776,7 @@ class ConduceLegalidadController extends Controller
         abort_unless($this->canDeleteOperativo($user), 403);
 
         $query = ConduceLegalidadOperativo::onlyTrashed()
-            ->with(['creador', 'delegacion'])
+            ->with(['creador', 'delegacion', 'destacamento'])
             ->withCount('capturas')
             ->orderByDesc('deleted_at');
 
@@ -1701,6 +1701,7 @@ class ConduceLegalidadController extends Controller
         $retiro = $deposito
             ? 'La entrega física se realizará en ' . $deposito . ', previa autorización.'
             : 'La entrega física se realizará conforme al depósito vehicular autorizado que corresponda.';
+        $esConduceZamora = $this->esConduceZamora($operativo);
         $liberacion = $this->liberacionTicket($operativo, $adscripcion, $retiro);
 
         return [
@@ -1737,7 +1738,15 @@ class ConduceLegalidadController extends Controller
             'coordinador_cargo' => self::TICKET_COORDINADOR_CARGO,
             'supervisor_nombre' => $supervisor['nombre'],
             'supervisor_cargo' => $supervisor['cargo'],
+            'encargado_zamora' => $esConduceZamora ? 'Oscar Medina Treviño' : null,
         ];
+    }
+
+    private function esConduceZamora(ConduceLegalidadOperativo $operativo): bool
+    {
+        return (int) $operativo->unidad_id === self::UNIDAD_CARRETERAS
+            && !$this->esOperativoAlcoholimetria($operativo)
+            && Str::upper(trim((string) optional($operativo->destacamento)->nombre)) === 'ZAMORA';
     }
 
     private function liberacionTicket(
@@ -1745,6 +1754,16 @@ class ConduceLegalidadController extends Controller
         array $adscripcion,
         string $retiro
     ): string {
+        if ($this->esConduceZamora($operativo)) {
+            $direccion = $this->nullableString($operativo->destacamento->direccion);
+            $ubicacion = $direccion === null ? '' : ', ubicado en ' . $direccion;
+
+            return 'Para iniciar el trámite de liberación del vehículo, la persona interesada '
+                . 'deberá acudir al Destacamento de Zamora' . $ubicacion
+                . ', de lunes a viernes de 9:00 a. m. a 3:00 p. m., con identificación oficial '
+                . 'y documentación que acredite propiedad o legítima posesión. ' . $retiro;
+        }
+
         if ((int) ($adscripcion['unidad_id'] ?? 0) !== self::UNIDAD_DELEGACIONES
             || $this->operativoUsaFlujoVialidades($operativo)) {
             return 'Para iniciar el trámite de liberación del vehículo, la persona interesada '
@@ -4588,6 +4607,10 @@ class ConduceLegalidadController extends Controller
             $delegacion = Delegacion::query()->find($adscripcion['delegacion_id']);
         }
 
+        $destacamento = $this->esConduceZamora($operativo)
+            ? $operativo->destacamento
+            : null;
+
         $canViewAllCapturas = $this->canViewAllCapturas(
             $user,
             $operativo,
@@ -4611,6 +4634,11 @@ class ConduceLegalidadController extends Controller
             'unidad_id' => $adscripcion['unidad_id'] ?: null,
             'delegacion_id' => $adscripcion['delegacion_id'],
             'delegacion' => $this->refPayload($delegacion),
+            'destacamento' => $destacamento ? [
+                'id' => $destacamento->id,
+                'nombre' => $destacamento->nombre,
+                'direccion_completa' => $destacamento->direccion,
+            ] : null,
             'supervisor' => $this->supervisorTicket(
                 $adscripcion['unidad_id'],
                 $adscripcion['delegacion_id']

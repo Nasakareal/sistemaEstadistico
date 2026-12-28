@@ -140,6 +140,12 @@
                 <div class="leadership-name">{{ $boleta['supervisor_nombre'] }}</div>
                 <div>{{ $boleta['supervisor_cargo'] }}</div>
             </div>
+            @if(!empty($boleta['encargado_zamora']))
+                <div class="leadership-item">
+                    <div class="leadership-label">Encargado de Destacamento Zamora</div>
+                    <div class="leadership-name">{{ $boleta['encargado_zamora'] }}</div>
+                </div>
+            @endif
         </div>
     </div>
 

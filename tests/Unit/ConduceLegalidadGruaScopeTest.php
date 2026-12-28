@@ -68,6 +68,42 @@ class ConduceLegalidadGruaScopeTest extends TestCase
         ]);
     }
 
+    public function test_carreteras_solo_lista_y_acepta_gruas_del_destacamento_del_operativo(): void
+    {
+        Schema::create('destacamentos', function (Blueprint $table) {
+            $table->id();
+        });
+        Schema::create('destacamento_grua', function (Blueprint $table) {
+            $table->unsignedBigInteger('destacamento_id');
+            $table->unsignedBigInteger('grua_id');
+        });
+
+        DB::table('destacamentos')->insert([['id' => 10], ['id' => 11]]);
+        DB::table('destacamento_grua')->insert([
+            ['destacamento_id' => 10, 'grua_id' => 1],
+            ['destacamento_id' => 11, 'grua_id' => 2],
+        ]);
+        DB::table('unidad_grua')->insert(['unidad_id' => 4, 'grua_id' => 3]);
+
+        $controller = new ConduceLegalidadController();
+        $operativo = new ConduceLegalidadOperativo(['unidad_id' => 4, 'destacamento_id' => 10]);
+        $query = new ReflectionMethod($controller, 'gruasOperativoQuery');
+        $validate = new ReflectionMethod($controller, 'assertGruasCorrespondenOperativo');
+
+        $this->assertSame([1], $query->invoke($controller, $operativo)->pluck('gruas.id')->all());
+        $validate->invoke($controller, ['vehiculos' => [['grua_id' => 1, 'corralon_id' => 1]]], $operativo);
+
+        try {
+            $validate->invoke($controller, ['vehiculos' => [['grua_id' => 2]]], $operativo);
+            $this->fail('Se esperaba que rechazara la grúa de otro destacamento.');
+        } catch (ValidationException $e) {
+            $this->assertArrayHasKey('vehiculos.0.grua_id', $e->errors());
+        }
+
+        $operativo->destacamento_id = null;
+        $this->assertFalse($query->invoke($controller, $operativo)->exists());
+    }
+
     public function test_operativo_de_uruapan_solo_lista_sus_gruas(): void
     {
         $operativo = new ConduceLegalidadOperativo();

@@ -36,6 +36,7 @@ class ConduceLegalidadOperativo extends Model
         'estado',
         'unidad_id',
         'delegacion_id',
+        'destacamento_id',
         'created_by',
         'updated_by',
         'closed_by',

@@ -77,8 +77,19 @@ class Grua extends Model
             ->withTimestamps();
     }
 
-    public function ubicacionCorralonPara(?int $unidadId, ?int $delegacionId = null): ?string
+    public function ubicacionCorralonPara(?int $unidadId, ?int $delegacionId = null, ?int $destacamentoId = null): ?string
     {
+        if ($unidadId === 4 && $destacamentoId) {
+            $destacamento = $this->relationLoaded('destacamentos')
+                ? $this->destacamentos->firstWhere('id', $destacamentoId)
+                : $this->destacamentos()->where('destacamentos.id', $destacamentoId)->first();
+
+            $ubicacion = trim((string) optional(optional($destacamento)->pivot)->ubicacion_corralon);
+            if ($ubicacion !== '') {
+                return $ubicacion;
+            }
+        }
+
         if ($unidadId === 2 && $delegacionId) {
             $delegacion = $this->relationLoaded('delegaciones')
                 ? $this->delegaciones->firstWhere('id', $delegacionId)

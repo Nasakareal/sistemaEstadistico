@@ -209,7 +209,12 @@ class ConduceLegalidadController extends Controller
         abort_unless($user, 403);
         $this->assertPuedeVerOperativo($operativo, $user);
 
+        $destacamentoId = (int) $operativo->destacamento_id;
         $gruas = $this->gruasOperativoQuery($operativo)
+            ->when($destacamentoId > 0, fn ($query) => $query->with([
+                'destacamentos' => fn ($destacamentos) => $destacamentos
+                    ->where('destacamentos.id', $destacamentoId),
+            ]))
             ->select(['gruas.id', 'gruas.nombre', 'gruas.direccion', 'gruas.ubicacion_corralon', 'gruas.telefono', 'gruas.email', 'gruas.created_at'])
             ->with('unidades:id,nombre,slug')
             ->with('delegaciones:id,clave,nombre,municipio')
@@ -224,7 +229,8 @@ class ConduceLegalidadController extends Controller
                 : (int) $operativo->unidad_id,
             $usaFlujoVialidades
                 ? null
-                : ($operativo->delegacion_id ? (int) $operativo->delegacion_id : null)
+                : ($operativo->delegacion_id ? (int) $operativo->delegacion_id : null),
+            $destacamentoId ?: null
         );
 
         $this->marcarGruasComoVialidadesUrbanas($gruas, $operativo);
@@ -531,6 +537,7 @@ class ConduceLegalidadController extends Controller
                 'estado' => $validated['estado'] ?? 'activo',
                 'unidad_id' => $scope['unidad_id'],
                 'delegacion_id' => $scope['delegacion_id'],
+                'destacamento_id' => $this->destacamentoParaOperativo($scope['unidad_id'], $user),
                 'created_by' => $user->id,
                 'updated_by' => $user->id,
             ]);
@@ -681,6 +688,10 @@ class ConduceLegalidadController extends Controller
             'estado' => $validated['estado'] ?? $operativo->estado,
             'unidad_id' => $scope['unidad_id'],
             'delegacion_id' => $scope['delegacion_id'],
+            'destacamento_id' => (int) $operativo->unidad_id === self::UNIDAD_CARRETERAS
+                && $scope['unidad_id'] === self::UNIDAD_CARRETERAS
+                    ? $operativo->destacamento_id
+                    : $this->destacamentoParaOperativo($scope['unidad_id'], $user),
             'updated_by' => $user->id,
         ]);
 
@@ -3666,7 +3677,8 @@ class ConduceLegalidadController extends Controller
                 $vehiculoData['corralon_direccion'] = $this->ubicacionCorralonPorId(
                     (int) ($corralonId ?: ($row['grua_id'] ?? 0)),
                     $captura->unidad_id ? (int) $captura->unidad_id : null,
-                    $captura->delegacion_id ? (int) $captura->delegacion_id : null
+                    $captura->delegacion_id ? (int) $captura->delegacion_id : null,
+                    $captura->operativo?->destacamento_id ? (int) $captura->operativo->destacamento_id : null
                 );
             }
 
@@ -4051,12 +4063,33 @@ class ConduceLegalidadController extends Controller
         }
     }
 
+    private function destacamentoParaOperativo(?int $unidadId, $user): ?int
+    {
+        if ($unidadId !== self::UNIDAD_CARRETERAS
+            || (int) $user->unidad_id !== self::UNIDAD_CARRETERAS) {
+            return null;
+        }
+
+        return (int) ($user->destacamento_id ?? 0) ?: null;
+    }
+
     private function gruasOperativoQuery(ConduceLegalidadOperativo $operativo)
     {
         $query = Grua::query();
         $unidadId = $this->operativoUsaFlujoVialidades($operativo)
             ? self::UNIDAD_VIALIDADES_URBANAS
             : (int) ($operativo->unidad_id ?? 0);
+
+        if ($unidadId === self::UNIDAD_CARRETERAS) {
+            $destacamentoId = (int) $operativo->destacamento_id;
+            if ($destacamentoId <= 0) {
+                return $query->whereRaw('1 = 0');
+            }
+
+            return $query->whereHas('destacamentos', function ($destacamentos) use ($destacamentoId) {
+                $destacamentos->where('destacamentos.id', $destacamentoId);
+            });
+        }
 
         if ($unidadId === self::UNIDAD_DELEGACIONES) {
             $delegacionId = (int) ($operativo->delegacion_id ?? 0);
@@ -4087,11 +4120,11 @@ class ConduceLegalidadController extends Controller
             : $unidadId;
     }
 
-    private function aplicarUbicacionCorralonAlCatalogo($gruas, int $unidadId, ?int $delegacionId): void
+    private function aplicarUbicacionCorralonAlCatalogo($gruas, int $unidadId, ?int $delegacionId, ?int $destacamentoId = null): void
     {
-        $gruas->each(function (Grua $grua) use ($unidadId, $delegacionId) {
+        $gruas->each(function (Grua $grua) use ($unidadId, $delegacionId, $destacamentoId) {
             $ubicacionGeneral = $grua->ubicacion_corralon;
-            $ubicacion = $grua->ubicacionCorralonPara($unidadId, $delegacionId);
+            $ubicacion = $grua->ubicacionCorralonPara($unidadId, $delegacionId, $destacamentoId);
 
             $grua->setAttribute('ubicacion_corralon_general', $ubicacionGeneral);
             $grua->setAttribute('ubicacion_corralon', $ubicacion);
@@ -4099,7 +4132,7 @@ class ConduceLegalidadController extends Controller
         });
     }
 
-    private function ubicacionCorralonPorId(int $gruaId, ?int $unidadId, ?int $delegacionId): ?string
+    private function ubicacionCorralonPorId(int $gruaId, ?int $unidadId, ?int $delegacionId, ?int $destacamentoId): ?string
     {
         if ($gruaId <= 0) {
             return null;
@@ -4107,7 +4140,7 @@ class ConduceLegalidadController extends Controller
 
         $grua = Grua::query()->with(['unidades', 'delegaciones'])->find($gruaId);
 
-        return $grua ? $grua->ubicacionCorralonPara($unidadId, $delegacionId) : null;
+        return $grua ? $grua->ubicacionCorralonPara($unidadId, $delegacionId, $destacamentoId) : null;
     }
 
     private function ubicacionCorralonVehiculo(ConduceLegalidadVehiculo $vehiculo, ?Grua $corralon): ?string
@@ -4256,7 +4289,7 @@ class ConduceLegalidadController extends Controller
                 $id = (int) ($vehiculo[$campo] ?? 0);
                 if ($id > 0 && !in_array($id, $permitidos, true)) {
                     throw ValidationException::withMessages([
-                        "vehiculos.$index.$campo" => "El $etiqueta seleccionado no trabaja con la unidad o delegación del operativo.",
+                        "vehiculos.$index.$campo" => "La opción de $etiqueta seleccionada no está asignada a la adscripción del operativo.",
                     ]);
                 }
             }
